@@ -91,8 +91,8 @@ const SAVE="jarvis-web-1",CFG="jarvis-web-cfg";
 let G={xp:0,day:"",n:0,streak:0,bonus:"",log:[],tasks:[],voice:true};
 try{const s=JSON.parse(localStorage.getItem(SAVE)||"null");if(s&&typeof s.xp==="number")G=Object.assign(G,s)}catch(_){}
 /* la clé d'IA est saisie par Norman dans les réglages et ne quitte son navigateur que vers le fournisseur choisi */
-let C={provider:"anthropic",key:{anthropic:"",openai:""},model:{anthropic:"claude-opus-5-5",openai:""}};
-try{const s=JSON.parse(localStorage.getItem(CFG)||"null");if(s&&s.key)C=Object.assign(C,s)}catch(_){}
+let C={provider:"gemini",key:{gemini:"",anthropic:"",openai:""},model:{gemini:"gemini-3.8-flash",anthropic:"claude-opus-5-5",openai:""}};
+try{const s=JSON.parse(localStorage.getItem(CFG)||"null");if(s&&s.key){C.provider=s.provider||C.provider;Object.assign(C.key,s.key);Object.assign(C.model,s.model||{})}}catch(_){}
 const save=()=>{try{localStorage.setItem(SAVE,JSON.stringify(G))}catch(_){}},saveCfg=()=>{try{localStorage.setItem(CFG,JSON.stringify(C))}catch(_){}};
 const DAILY=5,RANKS=["Stagiaire","Apprenti","Pilote","Stratège","Architecte","Maestro","Légende"];
 const lvlOf=x=>Math.floor(Math.sqrt(Math.max(0,x)/100))+1,baseOf=l=>100*(l-1)*(l-1),rankOf=l=>RANKS[Math.min(RANKS.length-1,Math.floor((l-1)/5))];
@@ -119,7 +119,15 @@ const RULES=()=>"Tu es Jarvis, l'assistant personnel de Norman. Il te parle comm
 async function post(url,headers,body){const r=await fetch(url,{method:"POST",headers:Object.assign({"content-type":"application/json"},headers),body:JSON.stringify(body)});let j=null;try{j=await r.json()}catch(_){}
   if(!r.ok){const e=new Error(j&&j.error&&j.error.message||("HTTP "+r.status));e.status=r.status;throw e}return j}
 const exec=async(name,input)=>{const t=TOOLS.find(x=>x.name===name);if(!t)return {err:"outil inconnu"};try{return {ok:await t.run(input||{})}}catch(e){return {err:String(e.message||e)}}};
+const gSchema=t=>{const p=Object.assign({},t.schema);delete p.additionalProperties;return Object.keys(p.properties||{}).length?{name:t.name,description:t.description,parameters:p}:{name:t.name,description:t.description}};
 const BRAINS={
+ gemini:{label:"Gemini (Google, clé gratuite)",async run(history){const key=C.key.gemini,contents=history.map(m=>({role:m.role==="assistant"?"model":"user",parts:[{text:m.text}]}));
+   for(let turn=0;turn<6;turn++){const r=await post("https://generativelanguage.googleapis.com/v1beta/models/"+encodeURIComponent(C.model.gemini)+":generateContent",{"x-goog-api-key":key},
+       {systemInstruction:{parts:[{text:RULES()}]},contents,tools:[{functionDeclarations:TOOLS.map(gSchema)}]});
+     const c=r.candidates&&r.candidates[0]&&r.candidates[0].content,parts=c&&c.parts||[];if(!parts.length)return "Je n'ai pas de réponse à ça.";
+     const calls=parts.filter(x=>x.functionCall);if(!calls.length)return parts.filter(x=>x.text&&!x.thought).map(x=>x.text).join(" ").trim();
+     contents.push({role:"model",parts});const res=[];for(const x of calls){const o=await exec(x.functionCall.name,x.functionCall.args),fr={name:x.functionCall.name,response:o.err!=null?{erreur:o.err}:{resultat:o.ok}};if(x.functionCall.id)fr.id=x.functionCall.id;res.push({functionResponse:fr})}
+     contents.push({role:"user",parts:res})}return "Je m'arrête là, trop d'étapes."}},
  anthropic:{label:"Claude (Anthropic)",async run(history){const key=C.key.anthropic,msgs=history.map(m=>({role:m.role,content:m.text}));
    for(let turn=0;turn<6;turn++){const r=await post("https://api.anthropic.com/v1/messages",{"x-api-key":key,"anthropic-version":"2023-06-01","anthropic-dangerous-direct-browser-access":"true"},
        {model:C.model.anthropic,max_tokens:16000,output_config:{effort:"low"},system:RULES(),messages:msgs,tools:TOOLS.map(t=>({name:t.name,description:t.description,input_schema:t.schema,strict:true}))});
@@ -146,7 +154,7 @@ function setStatus(m){$("orb").className=listening?"listen":busy?"think":speakin
 async function ask(q){if(busy||!q)return;stopSpeak();push("me",q);if(!ready()){push("ai","Choisis mon cerveau et colle ta clé dans ⚙️.");return}
   busy=true;setStatus();const out=push("ai","…");hist.push({role:"user",text:q});let txt="";
   try{txt=await BRAINS[C.provider].run(hist.slice(-12))||"C'est fait.";hist.push({role:"assistant",text:txt})}
-  catch(e){hist.pop();txt=e.status===401||e.status===403?"Ta clé est refusée par "+BRAINS[C.provider].label+". Vérifie-la dans ⚙️.":e.status===429?"Trop de demandes ou crédit épuisé chez "+BRAINS[C.provider].label+".":e.status?"Erreur du fournisseur : "+e.message:"Pas de réseau, ou le fournisseur refuse l'appel depuis un navigateur."}
+  catch(e){hist.pop();txt=e.status===401||e.status===403?"Ta clé est refusée par "+BRAINS[C.provider].label+". Vérifie-la dans ⚙️.":e.status===400&&C.provider==="gemini"&&/API key/i.test(e.message)?"Ta clé Gemini est refusée. Vérifie-la dans ⚙️.":e.status===404?"Ce nom de modèle n'existe pas chez "+BRAINS[C.provider].label+". Corrige-le dans ⚙️.":e.status===429?"Trop de demandes ou crédit épuisé chez "+BRAINS[C.provider].label+".":e.status?"Erreur du fournisseur : "+e.message:"Pas de réseau, ou le fournisseur refuse l'appel depuis un navigateur."}
   out.textContent=txt;out.scrollIntoView({block:"nearest"});busy=false;setStatus();speak(txt)}
 
 /* ---------- voix : micro direct du navigateur, voix du système ---------- */
