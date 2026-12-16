@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Jarvis</title>
+<style>
+:root{--bg:#070b1c;--card:#111a3a;--card2:#1a2550;--ink:#f2f6ff;--mut:#9fb0de;--cy:#4fe3ff;--gold:#ffd166;--gold-ink:#2a1e00;--red:#ff5a6e;--ok:#3ddc97}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:17px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow:hidden;overscroll-behavior:none}
+button{font:inherit;color:inherit;cursor:pointer;touch-action:manipulation;border:0}
+[hidden]{display:none !important}
+#app{position:fixed;inset:0;display:grid;grid-template:"top" auto "orb" auto "log" minmax(0,1fr) "in" auto/minmax(0,1fr);max-width:760px;margin:0 auto;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+#top{grid-area:top;display:flex;align-items:center;gap:12px;padding:10px 14px 4px}
+#lvl{flex:1;min-width:0;background:none;text-align:left;padding:0}
+#lvlT{font-weight:800;font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#lvlT b{color:var(--gold)}
+#bar{height:8px;border-radius:9px;background:var(--card2);margin-top:6px;overflow:hidden}
+#bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--cy),var(--gold));border-radius:9px;transition:width .6s}
+#lvlS{font-size:14px;color:var(--mut);margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#bSet{width:48px;height:48px;border-radius:50%;background:var(--card);font-size:21px;flex:none}
+#orbBox{grid-area:orb;display:flex;flex-direction:column;align-items:center;padding:8px 0 6px}
+#orb{width:clamp(84px,17vh,132px);height:clamp(84px,17vh,132px);border-radius:50%;position:relative;background:radial-gradient(circle at 35% 30%,#bff6ff,#4fe3ff 28%,#1b6dff 62%,#0b1f6b);box-shadow:0 0 40px rgba(79,227,255,.55),inset 0 0 26px rgba(255,255,255,.35);animation:breathe 3.6s ease-in-out infinite}
+#orb::before,#orb::after{content:"";position:absolute;inset:-12px;border-radius:50%;border:2px solid rgba(79,227,255,.5);border-left-color:transparent;border-bottom-color:transparent;animation:spin 7s linear infinite}
+#orb::after{inset:-22px;border-color:rgba(79,227,255,.22);border-right-color:transparent;animation-duration:11s;animation-direction:reverse}
+#orb span{position:absolute;inset:0;display:grid;place-items:center;font-size:clamp(30px,6vh,44px)}
+#orb.listen{background:radial-gradient(circle at 35% 30%,#ffe1e5,#ff8a98 30%,#ff3b55 65%,#6b0b1f);box-shadow:0 0 54px rgba(255,90,110,.7);animation:breathe .8s ease-in-out infinite}
+#orb.think::before{animation-duration:1.1s}#orb.think::after{animation-duration:1.7s}
+#orb.speak{animation:breathe .5s ease-in-out infinite}
+#orb.win{box-shadow:0 0 70px rgba(255,209,102,.95)}
+@keyframes breathe{50%{transform:scale(1.06)}}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){#orb,#orb::before,#orb::after{animation:none}}
+#st{margin-top:24px;font-weight:700;font-size:17px;color:var(--cy);text-align:center;padding:0 14px;min-height:24px}
+#log{grid-area:log;overflow:auto;-webkit-overflow-scrolling:touch;padding:6px 14px 10px;display:flex;flex-direction:column;gap:10px}
+.me,.ai{max-width:92%;padding:11px 14px;border-radius:16px;white-space:pre-wrap;word-wrap:break-word;font-size:17px}
+.me{align-self:flex-end;background:var(--card2)}
+.ai{align-self:flex-start;background:var(--card);border-left:4px solid var(--cy)}
+.xp{align-self:center;background:var(--gold);color:var(--gold-ink);font-weight:800;border-radius:99px;padding:7px 16px;font-size:15.5px;text-align:center}
+.pend{background:var(--card);border:2px solid var(--gold);border-radius:16px;padding:12px}
+.pend h4{margin:0 0 6px;font-size:16.5px}
+.pend pre{margin:0 0 8px;white-space:pre-wrap;word-wrap:break-word;font:inherit;font-size:16px;background:#fffdf5;color:#1b2040;border-radius:10px;padding:10px;max-height:38vh;overflow:auto}
+.btn{min-height:50px;border-radius:13px;background:var(--card2);font-weight:800;font-size:16.5px;padding:8px 16px;margin:4px 6px 0 0}
+.btn.go{background:var(--gold);color:var(--gold-ink)}
+.btn.bad{background:var(--red);color:#fff}
+.btn:disabled{opacity:.45}
+.sug{background:var(--card);border-radius:16px;padding:10px 12px;display:flex;align-items:center;gap:10px}
+.sug .g{flex:1;min-width:0;font-weight:700;font-size:16px}
+.sug .g small{display:block;font-weight:500;color:var(--mut);font-size:14px}
+.sug .btn{margin:0;flex:none}
+.sug .x{flex:none;width:44px;height:50px;border-radius:12px;background:var(--card2);color:var(--mut)}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chips button{background:var(--card);border:1px solid rgba(79,227,255,.35);border-radius:99px;padding:10px 14px;font-size:15.5px;font-weight:600;min-height:46px}
+.note{color:var(--mut);font-size:15px;margin:6px 0}
+#in{grid-area:in;display:flex;gap:8px;padding:8px 12px 12px;background:var(--bg)}
+#ta{flex:1;min-width:0;min-height:52px;max-height:120px;border-radius:14px;border:2px solid var(--card2);background:var(--card);color:var(--ink);font:inherit;padding:12px;resize:none}
+#ta:focus{outline:none;border-color:var(--cy)}
+#send{min-width:64px;border-radius:14px;background:var(--cy);color:#04243a;font-weight:800;font-size:22px}
+#sheet{position:fixed;inset:0;background:var(--bg);z-index:5;overflow:auto;padding:calc(env(safe-area-inset-top) + 12px) 16px 24px;max-width:760px;margin:0 auto}
+#sheet header{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
+#sheet h2{margin:0;font-size:22px}
+#sX{width:48px;height:48px;border-radius:50%;background:var(--card);font-size:18px}
+#sheet h3{font-size:14px;text-transform:uppercase;letter-spacing:.6px;color:var(--mut);margin:18px 0 6px}
+.li{background:var(--card);border-radius:12px;padding:10px 12px;margin-top:6px;display:flex;justify-content:space-between;gap:10px;font-size:15.5px}
+.li b{color:var(--gold);white-space:nowrap}
+#call{margin-top:8px}#call.on{background:var(--red);color:#fff}
+input.f,select.f{width:100%;min-height:50px;border-radius:12px;border:2px solid var(--card2);background:var(--card);color:var(--ink);font:inherit;padding:10px;margin-top:6px}
+label.l{display:block;margin-top:12px;font-weight:700;font-size:15px}
+</style>
+</head>
+<body>
+<div id="app">
+  <header id="top"><button id="lvl" aria-label="Ma progression"><div id="lvlT"></div><div id="bar"><i id="barI"></i></div><div id="lvlS"></div></button><button id="bSet" aria-label="Réglages">⚙️</button></header>
+  <div id="orbBox"><button id="orb" aria-label="Parler à Jarvis"><span>🎙️</span></button><div id="st" role="status"></div><button id="call" class="btn" type="button">📞 Mode appel</button></div>
+  <main id="log" aria-live="polite"></main>
+  <form id="in"><textarea id="ta" rows="1" placeholder="Parle ou écris à Jarvis" aria-label="Ta demande"></textarea><button id="send" aria-label="Envoyer">➤</button></form>
+</div>
+<section id="sheet" hidden><header><h2 id="sT"></h2><button id="sX" aria-label="Fermer">✕</button></header><div id="sBody"></div></section>
+<script>
+"use strict";
