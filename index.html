@@ -75,7 +75,7 @@ body[data-sky=night] #app{background:radial-gradient(120% 60% at 50% 45%,#2c2a78
 @keyframes inR{from{transform:translateX(46px);opacity:.2}to{transform:none;opacity:1}}@keyframes inL{from{transform:translateX(-46px);opacity:.2}to{transform:none;opacity:1}}
 #jar{position:relative}#jar.min{max-height:4.1em;overflow:hidden;padding-right:64px}#jar.min::after{content:"lire ▾";position:absolute;right:8px;bottom:6px;font-size:12.5px;font-weight:700;background:var(--gold);border:2px solid var(--nv);border-radius:9px;padding:1px 6px}#jar:not(.min){max-height:46dvh}#jar:not(.min)::after{content:"réduire ▴";position:sticky;float:right;bottom:0;font-size:12.5px;font-weight:700;background:#eef1ff;border:2px solid var(--nv);border-radius:9px;padding:1px 6px;margin-left:8px}
 #ev .h{display:flex;gap:10px;align-items:center}
-#ev .f{width:50px;height:50px;border-radius:15px;background:#ffbf1f;border:3px solid var(--nv);display:grid;place-items:center;flex:none}
+#evP{font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#4d5cff;line-height:1.1}#evP:empty{display:none}#ev .f{padding:0;cursor:pointer;font:inherit;width:50px;height:50px;border-radius:15px;background:#ffbf1f;border:3px solid var(--nv);display:grid;place-items:center;flex:none}
 #ev .tt{flex:1;min-width:0}
 #evT{font-weight:700;font-size:17.5px;line-height:1.15}
 #evW{font-weight:500;font-size:14.5px;color:#5a6090;margin-top:1px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -178,7 +178,7 @@ body.photo #ph{display:flex;flex-direction:column;gap:4px;position:fixed;left:0;
 </div>
 </div>
 <div id="side">
- <div id="ev" hidden><button type="button" id="evH" aria-label="Réduire ou agrandir la carte"><i></i></button><div class="h"><div class="f"><svg width="34" height="38" viewBox="-17 -40 34 40" aria-hidden="true"><rect x="-10" y="-16" width="20" height="16" rx="4" fill="#fff" stroke="#0d1533" stroke-width="2.4"/><rect x="-11" y="-33" width="22" height="18" rx="5" fill="#eef3ff" stroke="#0d1533" stroke-width="2.4"/><circle cx="-4.5" cy="-24" r="2.1" fill="#0d1533"/><circle cx="4.5" cy="-24" r="2.1" fill="#0d1533"/><path d="M-4 -19.5q4 3 8 0" fill="none" stroke="#0d1533" stroke-width="1.8" stroke-linecap="round"/><line x1="0" y1="-33" x2="0" y2="-38" stroke="#0d1533" stroke-width="2.2"/><circle cx="0" cy="-38" r="2.4" fill="#ff5a6e" stroke="#0d1533" stroke-width="1.4"/></svg></div><div class="tt"><div id="evT"></div><div id="evW"></div></div><div id="evR"><span class="coin"></span><span id="evRn"></span></div><button id="evX" type="button" aria-label="Fermer">✕</button></div>
+ <div id="ev" hidden><button type="button" id="evH" aria-label="Réduire ou agrandir la carte"><i></i></button><div class="h"><button type="button" class="f" id="evFace" aria-label="Personnage de l'immeuble"><svg width="34" height="38" viewBox="-17 -40 34 40" aria-hidden="true"><rect x="-10" y="-16" width="20" height="16" rx="4" fill="#fff" stroke="#0d1533" stroke-width="2.4"/><rect x="-11" y="-33" width="22" height="18" rx="5" fill="#eef3ff" stroke="#0d1533" stroke-width="2.4"/><circle cx="-4.5" cy="-24" r="2.1" fill="#0d1533"/><circle cx="4.5" cy="-24" r="2.1" fill="#0d1533"/><path d="M-4 -19.5q4 3 8 0" fill="none" stroke="#0d1533" stroke-width="1.8" stroke-linecap="round"/><line x1="0" y1="-33" x2="0" y2="-38" stroke="#0d1533" stroke-width="2.2"/><circle cx="0" cy="-38" r="2.4" fill="#ff5a6e" stroke="#0d1533" stroke-width="1.4"/></svg></button><div class="tt"><div id="evP"></div><div id="evT"></div><div id="evW"></div></div><div id="evR"><span class="coin"></span><span id="evRn"></span></div><button id="evX" type="button" aria-label="Fermer">✕</button></div>
  <div id="evM"></div><div id="evF" hidden></div><div class="bs" id="evB"></div><div id="evN" hidden></div><div id="evZ" hidden></div></div>
  <div class="sp" id="you" hidden></div><div class="sp" id="jar" hidden></div>
  <div id="st" role="status" hidden></div>
@@ -587,7 +587,22 @@ $("questL").onclick=()=>{const b=$("quest").dataset.b;if(b){sfx("tap");openB(b)}
 
 /* ---------- la carte : UNE chose à la fois, trois gros boutons au plus ---------- */
 let CUR=null;const EVC=$("ev");
-function showCard(c){CUR=c;EVC.hidden=false;EVC.classList.toggle("done",!!c.done);$("evT").textContent=c.t;$("evW").textContent=c.w||"";$("evR").hidden=!c.rw;$("evRn").textContent=c.rw||"";
+/* ---------- un personnage par immeuble : son nom et son allure se changent en touchant son visage ---------- */
+const PNJ0={poste:["Timbre",1],agenda:["Tic-Tac",2],pb:["Bouton",0],ens:["Craie",3],bank:["Sou",4],qvce:["Agora",5],robots:["Boulon",0],free:["Solo",2],rdv:["Cep",1]},LOOKS=["antenne","casquette","lunettes","nœud papillon","couronne","casque audio"],FACE0=$("evFace").innerHTML;
+function pnjOf(id){const b=id&&bOf(id);if(!b)return null;const d=PNJ0[id]||["Chef",4],s=(G.pnj&&G.pnj[id])||{};return {n:String(s.n||d[0]),a:s.a==null?d[1]:s.a%LOOKS.length,c:b.c,b}}
+function pnjSvg(p){const K='stroke="#0d1533"';let x='<svg width="34" height="38" viewBox="-17 -40 34 40" aria-hidden="true"><rect x="-10" y="-16" width="20" height="16" rx="4" fill="'+p.c+'" '+K+' stroke-width="2.4"/><rect x="-11" y="-33" width="22" height="18" rx="5" fill="#eef3ff" '+K+' stroke-width="2.4"/><circle cx="-4.5" cy="-24" r="2.1" fill="#0d1533"/><circle cx="4.5" cy="-24" r="2.1" fill="#0d1533"/><path d="M-4 -19.5q4 3 8 0" fill="none" '+K+' stroke-width="1.8" stroke-linecap="round"/>';
+  if(p.a===0)x+='<line x1="0" y1="-33" x2="0" y2="-38" '+K+' stroke-width="2.2"/><circle cx="0" cy="-38" r="2.4" fill="#ff5a6e" '+K+' stroke-width="1.4"/>';
+  if(p.a===1)x+='<path d="M-11.5 -31v-2a11.5 6.5 0 0 1 23 0v2z" fill="'+p.c+'" '+K+' stroke-width="2"/><rect x="4" y="-32.5" width="12" height="3.4" rx="1.7" fill="'+p.c+'" '+K+' stroke-width="1.6"/>';
+  if(p.a===2)x+='<rect x="-9" y="-27.5" width="8" height="7" rx="2" fill="rgba(77,155,255,.35)" '+K+' stroke-width="1.5"/><rect x="1" y="-27.5" width="8" height="7" rx="2" fill="rgba(77,155,255,.35)" '+K+' stroke-width="1.5"/><line x1="-1" y1="-24.5" x2="1" y2="-24.5" '+K+' stroke-width="1.5"/>';
+  if(p.a===3)x+='<path d="M0 -13l-6 -3.5v7zM0 -13l6 -3.5v7z" fill="#ff5a6e" '+K+' stroke-width="1.4" stroke-linejoin="round"/><circle cx="0" cy="-13" r="1.6" fill="#0d1533"/>';
+  if(p.a===4)x+='<path d="M-9 -33v-6l4.5 3.5l4.5 -4.5l4.5 4.5l4.5 -3.5v6z" fill="#ffd166" '+K+' stroke-width="1.7" stroke-linejoin="round"/>';
+  if(p.a===5)x+='<path d="M-12.5 -24a12.5 12.5 0 0 1 25 0" fill="none" '+K+' stroke-width="2.4"/><rect x="-15" y="-27" width="5" height="9" rx="2.2" fill="'+p.c+'" '+K+' stroke-width="1.5"/><rect x="10" y="-27" width="5" height="9" rx="2.2" fill="'+p.c+'" '+K+' stroke-width="1.5"/>';
+  return x+"</svg>"}
+function pnjSet(id,o){G.pnj=G.pnj||{};G.pnj[id]=Object.assign({},G.pnj[id],o);save()}
+function pnjEdit(id){const p=pnjOf(id);if(!p)return;showCard({b:id,hold:1,t:"Le personnage de "+p.b.n,w:"Il s'appelle "+p.n+" · allure : "+LOOKS[p.a],field:"Son nouveau nom",btns:[
+  ["Enregistrer","g",v=>{const n=String(v||"").trim().slice(0,14);if(n)pnjSet(id,{n});drawItem(id)}],["Changer d'allure","y",()=>{pnjSet(id,{a:(p.a+1)%LOOKS.length});pnjEdit(id)}],["Retour","",()=>drawItem(id)]]})}
+$("evFace").onclick=()=>{if(CUR&&pnjOf(CUR.b)){sfx("tap");pnjEdit(CUR.b)}};
+function showCard(c){CUR=c;EVC.hidden=false;{const p=pnjOf(c.b);$("evFace").innerHTML=p?pnjSvg(p):FACE0;$("evP").textContent=p?p.n:""}EVC.classList.toggle("done",!!c.done);$("evT").textContent=c.t;$("evW").textContent=c.w||"";$("evR").hidden=!c.rw;$("evRn").textContent=c.rw||"";
   const m=$("evM");m.textContent=c.m||"";m.hidden=!c.m;m.classList.toggle("long",!!c.long&&!c.rows);m.classList.toggle("tl",!!c.rows);if(c.rows){m.hidden=false;m.textContent="";for(const r of c.rows){if(r.h1){m.append(el("div","th",r.h1));continue}const d=el("div","tr"+(r.done?" done":"")+(r.now?" now":"")),bar=el("i"),tx=el("span","tt",r.t);bar.style.background=r.c;if(r.s)tx.append(el("small",null,r.s));d.append(el("span","hh",r.h),bar,tx);if(r.now)d.append(el("b",null,"en cours"));m.append(d)}}const f=$("evF");f.replaceChildren();f.hidden=!c.field&&c.area==null;let inp=null;if(c.area!=null){inp=el("textarea");inp.value=c.area;inp.setAttribute("aria-label","Texte à corriger avant envoi");f.append(inp)}else if(c.field){inp=el("input");inp.placeholder=c.field;inp.setAttribute("aria-label",c.field);if(c.num)inp.inputMode="numeric";f.append(inp)}
   const bs=$("evB");bs.replaceChildren();(c.btns||[]).filter(x=>!(c.nav&&x[0]==="Suivant")).slice(0,3).forEach(([label,cls,fn,off])=>{const b=el("button","b"+(cls?" "+cls:""),label);b.type="button";b.disabled=!!off;b.onclick=async()=>{sfx("tap");if(CUR)CUR.hold=1;[...bs.children].forEach(x=>x.disabled=true);try{await fn(inp?inp.value:undefined)}catch(e){showDone("Refusé",lost(e)?"Pas de réponse. Vérifie avant de recommencer, rien n'est parti.":String(e&&e.message&&!e.code?e.message:errTxt(e))+". Rien n'est parti.")}};bs.append(b)});bs.hidden=!bs.children.length;
   const nv=$("evN"),N=c.nav&&c.nav.n>1?c.nav:null;nv.hidden=!N;nv.replaceChildren();if(N){const mk=(t,l,fn)=>{const b=el("button","ar",t);b.type="button";b.setAttribute("aria-label",l);b.onclick=()=>{sfx("tap");fn(c.b)};return b},dots=el("div","dots");const W=7,st=Math.max(0,Math.min(N.n-W,N.i-3));for(let k=st;k<Math.min(N.n,st+W);k++)dots.append(el("i",k===N.i?"on":(k===st&&st>0)||(k===st+W-1&&k<N.n-1)?"sm":""));nv.append(mk("‹","Précédent",prevItem),dots,el("span","ct",(N.i+1)+" / "+N.n),mk("›","Suivant",nextItem))}
@@ -3282,8 +3297,52 @@ ask=async function(q,hidden){q=String(q||"").trim();if(!q)return;
   if(!hidden&&dictInto(q))return;
   if(rep&&/^Propose-moi une réponse/.test(q)){const row=MAIL.inbox.find(m=>m.id===rep[1]),fn=row&&/^[A-Za-zÀ-ÿ-]{2,}$/.test(String(row.who).split(" ")[0])?String(row.who).split(" ")[0]:"";try{await TOOLS.find(x=>x.name==="repondre_mail").execute({id:rep[1],texte:fn?TPL.replace(/^([^\n]*?) ?,/,"$1 "+fn+","):TPL});TA.placeholder="Dicte ta réponse"}catch(e){showCard({hold:1,t:"Refusé",m:String(e&&e.message&&!e.code?e.message:errTxt(e))+". Rien n'est parti.",done:1,btns:[]})}return}
   if(/^(Aide-moi à préparer|Réfléchis à )/.test(q)){push("me",q);const m="Pour ça il me faut mon cerveau, et hors de Claude il n'est pas encore branché. Ouvre Jarvis dans Claude pour cette demande ; ici, tout le reste marche au doigt et à la dictée.";push("ai",m);return}
-  push("me",q);chatAdd("me",q);const ids=B.map(b=>b.id).filter(id=>HATB[id]);let h=classify(q);if(!HATB[h])h=CUR&&HATB[CUR.b]?CUR.b:ids[0];
-  const show=()=>showCard({b:h,hold:1,t:"Je le note en tâche ?",w:"Dans "+bOf(h).n,m:"« "+q.slice(0,140)+" »",btns:[["Ajouter","g",()=>{addTask(q,h);showDone("Noté","Rangé dans "+bOf(h).n+".",false)}],["Autre immeuble","y",()=>{h=ids[(ids.indexOf(h)+1)%ids.length];show()}],["Non","",()=>closeCard()]]});show()};
+  push("me",q);chatAdd("me",q);try{await route(q)}catch(e){showCard({hold:1,t:"Refusé",m:String(e&&e.message&&!e.code?e.message:errTxt(e))+". Rien n'est parti.",done:1,btns:[]})}};
+/* ---------- La voix sans cerveau : trouver l'immeuble concerné et lui passer la demande ---------- */
+const nrm=s=>String(s||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[’'-]/g," ").replace(/\s+/g," ").trim();
+/* même chose caractère par caractère, sans changer la longueur : une position trouvée dans le texte simplifié vaut pour le texte d'origine */
+const nrmP=s=>Array.from(String(s||"")).map(ch=>{const x=ch.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();return x.length===1&&!/[’'-]/.test(x)?x:" "}).join("");
+const wtool=n=>TOOLS.find(x=>x.name===n);
+const KEYB=[["agenda",/\b(agenda|rendez vous|rdv|reunion|planifie|planifier|creneau|cale|bloque|visio)\b/],["poste",/\b(mail|mails|courriel|message|messages|reponds|repondre|reponse|brouillon|brouillons|boite|poste)\b/],["bank",/\b(facture|factures|devis|paiement|payer|banque|virement|urssaf|impot|impots|note de frais)\b/],["robots",/\b(robot|robots|atelier|tache automatique)\b/]];
+function whichB(n,raw){for(const b of B){const k=nrm(b.n).replace(/^(la|le|l|les) /,"");if(k.length>2&&n.includes(k))return b.id}for(const[id,r]of KEYB)if(r.test(n))return id;const h=classify(raw);return HATB[h]?h:null}
+const WJ=["dimanche","lundi","mardi","mercredi","jeudi","vendredi","samedi"],WM=["janvier","fevrier","mars","avril","mai","juin","juillet","aout","septembre","octobre","novembre","decembre"];
+/* « demain à 14h », « jeudi de 10h à 11h30 », « le 18 à midi », « le 18/12 à 9h » → début, fin, et le texte sans la date */
+function whenFr(raw){raw=Array.from(String(raw||"")).join("");let rest=nrmP(raw),d=null,wk=0;const now=new Date(T()),day0=new Date(now.getFullYear(),now.getMonth(),now.getDate());const cut=m=>{const sp=" ".repeat(m[0].length);rest=rest.slice(0,m.index)+sp+rest.slice(m.index+m[0].length);raw=raw.slice(0,m.index)+sp+raw.slice(m.index+m[0].length)};let m;
+  if(m=/\bapres demain\b/.exec(rest)){d=new Date(day0.getTime()+2*DAY);cut(m)}else if(m=/\bdemain\b/.exec(rest)){d=new Date(day0.getTime()+DAY);cut(m)}else if(m=/\b(aujourd hui|ce matin|cet apres midi|cet aprem|ce soir)\b/.exec(rest)){d=day0;cut(m)}
+  else if(m=new RegExp("\\b(?:le )?(\\d{1,2})(?:er)? ("+WM.join("|")+")\\b").exec(rest)){d=new Date(now.getFullYear(),WM.indexOf(m[2]),+m[1]);if(d<day0)d.setFullYear(d.getFullYear()+1);cut(m)}
+  else if(m=/\b(?:le )?(\d{1,2})\/(\d{1,2})\b/.exec(rest)){d=new Date(now.getFullYear(),+m[2]-1,+m[1]);if(d<day0)d.setFullYear(d.getFullYear()+1);cut(m)}
+  else if(m=new RegExp("\\b(?:ce |le )?("+WJ.join("|")+")(?: prochain)?\\b").exec(rest)){const w=WJ.indexOf(m[1]);let k=(w-now.getDay()+7)%7;if(!k&&/prochain/.test(m[0]))k=7;d=new Date(day0.getTime()+k*DAY);wk=1;cut(m)}
+  else if(m=/\ble (\d{1,2})(?:er)?\b(?! ?h)/.exec(rest)){d=new Date(now.getFullYear(),now.getMonth(),+m[1]);if(d<day0)d.setMonth(d.getMonth()+1);cut(m)}
+  const H="(\\d{1,2}) ?(?:h|heures?|:)(?: ?(\\d{2}))?|midi|minuit",hm2=x=>x[0]==="midi"?[12,0]:x[0]==="minuit"?[0,0]:[+x[1],+(x[2]||0)];let s=null,e=null;
+  if(m=new RegExp("\\bde ("+H+") (?:a|jusqu a) ("+H+")").exec(rest)){s=hm2([m[1],m[2],m[3]]);e=hm2([m[4],m[5],m[6]]);cut(m)}else if(m=new RegExp("\\b(?:a |vers |pour )?("+H+")\\b").exec(rest)){s=hm2([m[1],m[2],m[3]]);cut(m)}
+  if(!s||s[0]>23||s[1]>59)return null;if(wk&&new Date(d.getFullYear(),d.getMonth(),d.getDate(),s[0],s[1])<now)d=new Date(d.getTime()+7*DAY);if(!d){d=day0;if(new Date(d.getFullYear(),d.getMonth(),d.getDate(),s[0],s[1])<now)d=new Date(day0.getTime()+DAY)}
+  const loc=(dd,t)=>dd.getFullYear()+"-"+pad(dd.getMonth()+1)+"-"+pad(dd.getDate())+"T"+pad(t[0])+":"+pad(t[1]);let dur=null;if(m=/\bpendant (\d{1,2}) ?(h|heures?|min|minutes?)\b/.exec(rest)){dur=+m[1]*(m[2][0]==="h"?60:1);cut(m)}
+  if(!e||e[0]*60+e[1]<=s[0]*60+s[1]){const t=s[0]*60+s[1]+(dur||60);e=[Math.min(23,Math.floor(t/60)),t>=1440?59:t%60]}
+  return {debut:loc(d,s),fin:loc(d,e),rest:raw.replace(/\s+/g," ").trim()}}
+const cap=s=>{s=String(s||"").trim();return s?s.charAt(0).toUpperCase()+s.slice(1):s};
+function face(id){const p=pnjOf(id);if(p&&!EVC.hidden){$("evFace").innerHTML=pnjSvg(p);$("evP").textContent=p.n}}
+function bam(id){const p=pnjOf(id);if(p)toast(p.n+" · "+p.b.n+" : c'est pour moi !")}
+function noteTask(q,h,asked){const ids=B.map(b=>b.id).filter(id=>HATB[id]);if(!HATB[h]){h=CUR&&HATB[CUR.b]?CUR.b:ids[0];asked=true}
+  if(asked){const show=()=>showCard({b:h,hold:1,t:"Je le range où ?",w:"Proposition : "+bOf(h).n,m:"« "+q.slice(0,140)+" »",btns:[["Ici","g",()=>noteTask(q,h)],["Autre immeuble","y",()=>{h=ids[(ids.indexOf(h)+1)%ids.length];show()}],["Non","",()=>closeCard()]]});show();return}
+  addTask(q,h);const x=G.tasks[0];bam(h);const here=()=>showCard({b:x.h,hold:1,t:"C'est noté chez moi",w:bOf(x.h).n,m:"« "+x.t+" »",btns:[["OK","g",()=>closeCard()],["Autre immeuble","y",()=>{x.h=ids[(ids.indexOf(x.h)+1)%ids.length];save();renderCity();here()}],["Annuler","",()=>{G.tasks=G.tasks.filter(y=>y!==x);save();renderCity();closeCard()}]]});here()}
+async function route(q){const n=nrm(q);let m;
+  if(/\b(coupe|arrete|stop|remets|mets|lance)\b.*\bmusique\b/.test(n)){const on=!/\b(coupe|arrete|stop)\b/.test(n);toast(await wtool("musique").execute({marche:on}));return}
+  if(/\b(fini|finis|finir|termine|terminer)\b.*\bjournee\b/.test(n)){await wtool("finir_la_journee").execute({});return}
+  if(/\bconseil\b/.test(n)){await wtool("conseil_du_matin").execute({});return}
+  if((m=/(\d[\d ]{0,8})(?: ?k)? ?(?:euros?|€)/.exec(n))&&/\b(epargne|de cote|economise|economies)\b/.test(n)){let v=+m[1].replace(/ /g,"");if(/\d ?k\b/.test(m[0]))v*=1000;showCard({hold:1,t:"Ton épargne",m:"Je note "+v.toLocaleString("fr-FR")+" € de côté ?",btns:[["Oui","g",()=>{setSavings(v);showDone("Noté","La merveille avance.",false)}],["Non","",()=>closeCard()]]});return}
+  const id=whichB(n,q);
+  if(m=/^(?:j ai |c est )?(?:fini|fait|termine|boucle)(?: de| d| la| le| l| les)? (.{3,})$/.exec(n)){const key=m[1].replace(/^(la tache|ma tache) /,""),x=openTasks().find(y=>nrm(y.t).includes(key))||openTasks().find(y=>key.split(" ").filter(w=>w.length>3).some(w=>nrm(y.t).includes(w)));
+    if(x){showCard({b:x.h,hold:1,t:"Je la coche ?",w:bOf(x.h)?bOf(x.h).n:"",m:"« "+x.t+" »",btns:[["Oui, c'est fait","g",()=>{const r=doneTask(x);save();renderCity();showDone("Bravo",r,false)}],["Non","",()=>closeCard()]]});bam(x.h);return}}
+  if(/^(ouvre|montre|affiche|va |voir |regarde)/.test(n)&&id){bam(id);openB(id);if(EVC.hidden)toast(bOf(id).n+" : rien ne t'y attend.");return}
+  if(id==="agenda"||(!id&&whenFr(q)&&/\b(rdv|rendez vous|reunion|appel|visio|dejeuner|cours)\b/.test(n))){const w=whenFr(q);bam("agenda");
+    if(!w){openB("agenda");toast("Pour planifier, dis le jour et l'heure : « réunion demain à 14h ».");return}
+    const title=cap(w.rest.replace(/^(planifie[rz]?|ajoute[rz]?|mets|mettre|cale[rz]?|bloque[rz]?|note[rz]?|cr[ée]e[rz]?|pr[ée]vois|pr[ée]voir)\b ?/i,"").replace(/\b(dans|[àa]|sur) (l['’ ]|mon )?agenda\b/i,"").replace(/^(moi )?(une? |le |la |l['’ ])?((cr[ée]neau|rendez[- ]vous|rdv)\b ?)?(pour |de |d['’ ])?/i,"").replace(/^avec /i,"Rendez-vous avec ").replace(/\s+/g," ").replace(/[ ,.]+$/,"").trim())||"Rendez-vous";
+    await wtool("creer_evenement").execute({titre:title,debut:w.debut,fin:w.fin});face("agenda");return}
+  if(id==="poste"){bam("poste");if(m=/\brepon(?:ds|dre|se) (?:a|au mail de|au message de) (.{2,40})$/.exec(n)){const who=m[1].replace(/^(la|le|l|mon|ma) /,""),row=MAIL.inbox.find(x=>nrm(x.who).includes(who)||who.split(" ").some(w=>w.length>2&&nrm(x.who).includes(w)));if(row){await ask("Propose-moi une réponse au mail de "+row.who+".","Il s'agit du fil Gmail id "+row.id+".");face("poste");return}toast("Je ne trouve pas de mail de « "+m[1]+" » dans ta boîte.")}
+    openB("poste");if(EVC.hidden)toast("La Poste : rien ne t'attend.");return}
+  if(id==="robots"){bam(id);openB(id);return}
+  const t=cap(q.replace(/^(ajoute|ajouter|note|noter|rajoute|mets|pense a|il faut que je|il faut|je dois|rappelle moi de|rappelle-moi de|nouvelle tâche|nouvelle tache|tâche|tache)\s*:?\s*/i,"").replace(/^(une tâche|une tache)\s*:?\s*/i,""));
+  noteTask(t||q,id)}
 </script>
 </body>
 </html>
