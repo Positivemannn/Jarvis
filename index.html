@@ -557,7 +557,7 @@ function drawOv(tt){let h="";const t=T(),ce=curEvent(t);
   for(const b of B){const p=IS(b.bx+2.85,b.by+2.85),w=b.n.length*6.3+16,lv=bLvl(b.id),pc=Math.min(1,(G.coins||0)/upCost(b.id)),ok=pc>=1;
    h+='<g class="tap" data-b="'+b.id+'" transform="translate('+p[0]+","+(p[1]-14)+')"><rect x="'+(-w/2)+'" y="0" width="'+w+'" height="25" rx="10" fill="#0d1533" stroke="#fff" stroke-opacity=".28" stroke-width="1.2"/><text x="0" y="12" font-size="10.5" font-weight="700" fill="#fff" text-anchor="middle">'+b.n+'</text><rect x="'+(-w/2+7)+'" y="16" width="'+(w-14)+'" height="5" rx="2.5" fill="#2c376f"/><rect x="'+(-w/2+7)+'" y="16" width="'+Math.max(5,(w-14)*pc)+'" height="5" rx="2.5" fill="'+(ok?"#3ddc97":"#ffd166")+'"/><g transform="translate('+(w/2-2)+',0)"><circle r="8.5" fill="'+(ok?"#3ddc97":"#ffd166")+'" stroke="#0d1533" stroke-width="1.6"/><text y="3.6" font-size="10" font-weight="700" text-anchor="middle" fill="#0d1533">'+(ok?"▲":lv)+"</text></g></g>"}
   B.forEach((b,i)=>{const n=badge(b.id);if(!n)return;const dy=Math.sin(tt*3+i*1.7)*3;h+=b.id==="poste"?chip(b,icoMail,n,"#ff5a6e","#fff",dy):b.id==="agenda"?chip(b,icoClock,n,"#fff","#1b2040",dy):chip(b,icoTask,n,"#ffd166","#2a1e00",dy)});
-  for(const id in WB){const w=WB[id],b=bOf(id);if(!b)continue;const p=IS(b.bx+1.5,b.by+1.5,b.z),left=Math.round(w.est-(t-w.t0)/1000),tx=w.ready?"Prêt ! Touche":left>0?wbFmt(left):"bientôt…",W=tx.length*7.6+40,dy=w.ready?-Math.abs(Math.sin(tt*5))*7:0,pc=w.ready?1:Math.max(.04,Math.min(1,(t-w.t0)/1000/w.est));h+='<g class="tap" data-b="'+id+'" transform="translate('+p[0].toFixed(1)+","+(p[1]-74+dy).toFixed(1)+')"><rect x="'+(-W/2)+'" y="-15" width="'+W+'" height="30" rx="15" fill="'+(w.ready?"#3ddc97":"#0d1533")+'" stroke="'+(w.ready?"#0d1533":"#fff")+'" stroke-width="2.4"/><g transform="translate('+(-W/2+16)+',0)" stroke="'+(w.ready?"#0d1533":"#ffd166")+'" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round">'+(w.ready?'<path d="M-5 0l4 4 7-8"/>':'<path d="M-5 -7h10M-5 7h10M-4 -7c0 5 8 9 8 14M4 -7c0 5-8 9-8 14"/>')+'</g><text x="9" y="5" font-size="13.5" font-weight="700" text-anchor="middle" fill="'+(w.ready?"#0d1533":"#fff")+'">'+tx+"</text>"+(w.ready?"":'<rect x="'+(-W/2+10)+'" y="18" width="'+(W-20)+'" height="5" rx="2.5" fill="#0d1533" stroke="#fff" stroke-width="1"/><rect x="'+(-W/2+10)+'" y="18" width="'+((W-20)*pc).toFixed(1)+'" height="5" rx="2.5" fill="#ffd166"/>')+"</g>"}
+  {const seen={};for(const k0 in WB){const w=WB[k0],b=bOf(w.b||k0);if(!b)continue;const id=b.id,st=seen[id]=(seen[id]||0)+1,p=IS(b.bx+1.5,b.by+1.5,b.z+(st-1)*38),left=Math.round(w.est-(t-w.t0)/1000),tx=w.ready?"Prêt ! Touche":left>0?wbFmt(left):"bientôt…",W=tx.length*7.6+40,dy=w.ready?-Math.abs(Math.sin(tt*5))*7:0,pc=w.ready?1:Math.max(.04,Math.min(1,(t-w.t0)/1000/w.est));h+='<g class="tap" data-b="'+id+'" transform="translate('+p[0].toFixed(1)+","+(p[1]-74+dy).toFixed(1)+')"><rect x="'+(-W/2)+'" y="-15" width="'+W+'" height="30" rx="15" fill="'+(w.ready?"#3ddc97":"#0d1533")+'" stroke="'+(w.ready?"#0d1533":"#fff")+'" stroke-width="2.4"/><g transform="translate('+(-W/2+16)+',0)" stroke="'+(w.ready?"#0d1533":"#ffd166")+'" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round">'+(w.ready?'<path d="M-5 0l4 4 7-8"/>':'<path d="M-5 -7h10M-5 7h10M-4 -7c0 5 8 9 8 14M4 -7c0 5-8 9-8 14"/>')+'</g><text x="9" y="5" font-size="13.5" font-weight="700" text-anchor="middle" fill="'+(w.ready?"#0d1533":"#fff")+'">'+tx+"</text>"+(w.ready?"":'<rect x="'+(-W/2+10)+'" y="18" width="'+(W-20)+'" height="5" rx="2.5" fill="#0d1533" stroke="#fff" stroke-width="1"/><rect x="'+(-W/2+10)+'" y="18" width="'+((W-20)*pc).toFixed(1)+'" height="5" rx="2.5" fill="#ffd166"/>')+"</g>"}}
   if(FX.lvl){const k=(t-FX.lvl.t)/2000,b=bOf(FX.lvl.id);if(k>=1)FX.lvl=null;else{const p=IS(b.bx+1.5,b.by+1.5,b.z-10);for(let i=0;i<10;i++){const an=i*Math.PI/5,r=18+k*46;h+='<path transform="translate('+(p[0]+Math.cos(an)*r)+","+(p[1]-10+Math.sin(an)*r*.7)+") scale("+(1.2-k*.6)+')" d="M0 -6l1.8 3.9 4.2.5-3.1 2.9.8 4.2L0 3.4l-3.7 2.1.8-4.2-3.1-2.9 4.2-.5z" fill="#ffd166" stroke="#0d1533" stroke-width="1" opacity="'+(1-k*.7)+'"/>'}
     h+='<g transform="translate('+Math.max(62,Math.min(368,p[0]))+","+(p[1]+30-k*8)+')"><rect x="-58" y="-13" width="116" height="26" rx="13" fill="#ffd166" stroke="#0d1533" stroke-width="2.4"/><text y="5" font-size="14" font-weight="700" text-anchor="middle" fill="#2a1e00">NIVEAU '+bLvl(b.id)+" !</text></g>"}}
   if(FX.mail){const k=(t-FX.mail.t)/1000;if(k>2.1&&k<4.4){const a=IS(2.1,3.5),b=IS(1.5,1.5,46),v=Math.min(1,(k-2.1)/1.1),e=v*v*(3-2*v),x=a[0]+(b[0]-a[0])*e,y=a[1]-14+(b[1]-a[1]+14)*e-Math.sin(e*Math.PI)*46;
@@ -588,7 +588,7 @@ let lastF=0;function frame(ms){requestAnimationFrame(frame);if(document.hidden||
 function renderCity(){buildSprites();drawWonder();drawSky();
   const m=MIS.find(x=>G.mis[x.k]!==G.day),all=!m;G.cnt=G.cnt||{};$("qT").textContent=all?"Missions du jour réussies !":"Mission : "+m.t;$("qR").textContent=all?"":"+"+m.r;$("qC").hidden=all;$("qbI").style.width=(all?100:Math.min(1,(G.cnt[m.k]||0)/m.goal)*100)+"%";$("quest").dataset.b=all?"":m.b;
   $("flN").textContent=(G.streak||0)+" j";if(CUR&&CUR.b)refreshQueue()}
-sc.addEventListener("click",e=>{const g=e.target.closest(".tap");let id=g&&g.dataset.b;if(!id){const b=e.target.closest("[id^=b-]");id=b&&b.id.slice(2)}if(id&&WB[id]&&WB[id].ready){sfx("tap");const w=WB[id];delete WB[id];w.show();return}if(id){sfx("tap");id==="wonder"?openWonder():id==="newproj"?openShop(1):openB(id)}});
+sc.addEventListener("click",e=>{const g=e.target.closest(".tap");let id=g&&g.dataset.b;if(!id){const b=e.target.closest("[id^=b-]");id=b&&b.id.slice(2)}{const rk=id&&Object.keys(WB).find(k=>WB[k].ready&&(WB[k].b||k)===id);if(rk){sfx("tap");const w=WB[rk];delete WB[rk];w.show();return}}if(id){sfx("tap");id==="wonder"?openWonder():id==="newproj"?openShop(1):openB(id)}});
 $("questL").onclick=()=>{const b=$("quest").dataset.b;if(b){sfx("tap");openB(b)}};
 
 /* ---------- la carte : UNE chose à la fois, trois gros boutons au plus ---------- */
@@ -3332,7 +3332,7 @@ function dictInto(q){const a=EVC.hidden?null:document.querySelector("#evF textar
   let v=a.value.replace(/\r/g,"");const i=TAIL?v.lastIndexOf(TAIL):-1;if(i>=0){const head=v.slice(0,i).replace(/\s+$/,"");v=head+(/,$/.test(head)||!head?"\n\n":"\n")+t+TAIL}else v=v.replace(/\s+$/,"")+(v.trim()?"\n":"")+t;
   a.value=v;a.scrollTop=1e6;return true}
 /* ---------- Le cerveau : Claude, sur le PC. Le téléphone dépose sa demande dans un brouillon Gmail, Jarvis ouvert dans Claude y répond. ---------- */
-let relayDown=0,relayWait=false,CLOUD=null;const RWAIT=140000,rsleep=ms=>new Promise(r=>setTimeout(r,ms));
+let relayDown=0,CLOUD=null;const RWAIT=140000,rsleep=ms=>new Promise(r=>setTimeout(r,ms));
 const replyTa=()=>!EVC.hidden&&CUR&&(CUR.rid||CUR.nm)?document.querySelector("#evF textarea"):null;
 function cardTxt(ta){if(EVC.hidden||!CUR||CUR.done||!CUR.t)return "";const b=CUR.b&&bOf(CUR.b);return (b?"("+b.n+") ":"")+[CUR.t,CUR.w,String(CUR.m||"").slice(0,400),CUR.ctx].filter(Boolean).join(" | ")+(ta?" | TEXTE ACTUEL DE LA RÉPONSE : "+ta.value.slice(0,1500):"")}
 /* Combien de temps prend une demande : mesuré sur cet appareil, par type de demande. Avant toute mesure, une estimation affichée comme telle. */
@@ -3341,24 +3341,32 @@ const rtGet=()=>{try{return JSON.parse(localStorage.getItem("jarvis.rt")||"{}")|
 function rtKind(q,ta){const n=nrm(q);return n.split(" ").length>25?"longue":ta||/\b(mail|reponds|repondre|reponse|ecris|redige|prepare|remercie|relance)\b/.test(n)?"mail":"question"}
 function rtEst(k){const a=(rtGet()[k]||[]).slice().sort((x,y)=>x-y);return a.length?{s:a[Math.floor(a.length/2)],n:a.length}:{s:RT0[k],n:0}}
 function rtAdd(k,sec){const o=rtGet();o[k]=(o[k]||[]).concat([Math.round(sec)]).slice(-12);try{localStorage.setItem("jarvis.rt",JSON.stringify(o))}catch(_){}}
-async function relayAsk(q,hidden,ta){if(relayWait){toast("J'attends encore la réponse de Claude.");return true}
+async function relayAsk(q,hidden,ta){
   const id=T().toString(36)+Math.random().toString(36).slice(2,6),rid=ta&&CUR?CUR.rid||"":"",nm=ta&&CUR&&CUR.nm?CUR.nm:null;
+  const kind=rtKind(q,ta),est=rtEst(kind),bid=whichB(nrm(q),q)||(CUR&&CUR.b&&bOf(CUR.b)?CUR.b:"")||"robots",pj=pnjOf(bid),wk=ta&&(rid||nm)?"m:"+(rid||"nm"):bid;
+  /* une demande à la fois par immeuble, mais plusieurs immeubles peuvent travailler en même temps */
+  if(WB[wk]&&!WB[wk].ready){toast((pj?pj.n:"Claude")+" y travaille déjà : regarde le minuteur sur "+bOf(bid).n+".");return true}
+  if(WB[wk]&&WB[wk].ready){const o=WB[wk];delete WB[wk];o.show()}
+  const t0=T();WB[wk]={b:bid,t0,est:est.s};
   const req={v:1,id,q,hidden:(hidden||"")+(nm?" Il est en train de corriger un nouveau mail (objet : "+nm.sj+" ; destinataires : "+(nm.to.join(", ")||"aucun")+"). Réécris-le en entier avec rediger_mail en tenant compte de ce qu'il vient de dire.":"")+(rid?" Il est en train de répondre au fil Gmail id "+rid+". Réécris la réponse complète avec rediger_reponse (id "+rid+") en tenant compte de ce qu'il vient de dire, et garde ce qui est déjà écrit s'il ne demande pas de l'enlever.":""),at:T(),hist:(G.chat||[]).slice(-7,-1).map(x=>(x.r==="me"?"Lui : ":"Jarvis : ")+String(x.t).slice(0,240)),ctx:{card:cardTxt(ta),tasks:openTasks().slice(0,40).map(x=>(bOf(x.h)?bOf(x.h).n:x.h)+" | "+x.t),b:B.filter(x=>HATB[x.id]).map(x=>x.id+" = "+x.n)}};
-  let did="";try{const r=await pont("create_draft",{to:CFG.me?[CFG.me]:[],subject:"[Jarvis] demande "+id,body:"JARVISJ:"+JSON.stringify(req)});did=String(r&&r.id||"")}catch(e){return false}
-  pont("brain",{}).then(r=>{CLOUD=!!(r&&r.on&&r.code===200);if(r&&r.on&&r.code!==200)toast("Claude dans le cloud a refusé (erreur "+r.code+").")},()=>{CLOUD=false});
-  relayWait=true;const kind=rtKind(q,ta),est=rtEst(kind),bid=whichB(nrm(q),q)||(CUR&&CUR.b&&bOf(CUR.b)?CUR.b:"")||"robots",pj=bid?pnjOf(bid):null,say=(pj?pj.n+" ("+pj.b.n+") s'en occupe avec Claude":"Claude s'en occupe"),line=()=>{const e=Math.round((T()-t0)/1000);return say+" · "+e+" s sur environ "+est.s+" s"+(est.n?"":" (estimé)")+(e>est.s+15?", c'est plus long que d'habitude":"")},t0=T(),out=push("ai",line()),tick=setInterval(()=>{if(out.textContent.indexOf(say)===0)out.textContent=line()},1000);let ans=null,rdid="";if(WB[bid]&&WB[bid].ready){const o=WB[bid];delete WB[bid];o.show()}WB[bid]={t0,est:est.s};
-  try{while(T()-t0<RWAIT&&!ans){await rsleep(T()-t0<24000?4000:6000);try{const l=await pont("list_drafts",{}),d=(l&&l.drafts||[]).find(x=>String(x.subject||"")==="[Jarvis] réponse "+id);if(d){rdid=String(d.id);const g=await pont("get_draft",{draftId:rdid});ans=R64D(g&&g.message&&g.message.plaintextBody)||{text:"",actions:[]}}}catch(_){}
-      }}finally{relayWait=false;clearInterval(tick);if(!ans)delete WB[bid]}
+  const say=(pj?pj.n+" ("+pj.b.n+") s'en occupe avec Claude":"Claude s'en occupe"),line=()=>{const e=Math.round((T()-t0)/1000);return say+" · "+e+" s sur environ "+est.s+" s"+(est.n?"":" (estimé)")+(e>est.s+15?", c'est plus long que d'habitude":"")},out=push("ai",line()),tick=setInterval(()=>{if(out.textContent.indexOf(say)===0)out.textContent=line()},1000);
+  let did="";try{const r=await pont("create_draft",{to:CFG.me?[CFG.me]:[],subject:"[Jarvis] demande "+id,body:"JARVISJ:"+JSON.stringify(req)});did=String(r&&r.id||"")}catch(e){clearInterval(tick);delete WB[wk];out.textContent="Je n'ai pas pu joindre Google. Rien n'est parti.";return false}
+  pont("brain",{id}).then(r=>{CLOUD=!!(r&&r.on&&r.code===200);if(r&&r.on&&r.code!==200)toast("Claude dans le cloud a refusé (erreur "+r.code+").")},()=>{CLOUD=false});
+  let ans=null,rdid="";
+  try{while(T()-t0<RWAIT&&!ans){await rsleep(T()-t0<24000?4000:6000);try{const l=await pont("list_drafts",{}),L0=l&&l.drafts||[],d=L0.find(x=>String(x.subject||"")==="[Jarvis] réponse "+id);if(d){rdid=String(d.id);const g=await pont("get_draft",{draftId:rdid});ans=R64D(g&&g.message&&g.message.plaintextBody)||{text:"",actions:[]}}
+        for(const x of L0)if(/^\[Jarvis\] (demande|réponse) /.test(String(x.subject||""))&&T()-new Date(x.date).getTime()>20*MIN)pont("delete_draft",{draftId:String(x.id)}).catch(()=>{})}catch(_){}
+      }}finally{clearInterval(tick);if(!ans)delete WB[wk]}
   if(ans)rtAdd(kind,(T()-t0)/1000);
   if(rdid)pont("delete_draft",{draftId:rdid}).catch(()=>{});
-  if(!ans){if(did)pont("delete_draft",{draftId:did}).catch(()=>{});relayDown=T()+3*MIN;const m=CLOUD?"Claude n'a pas répondu à temps. Redemande dans un instant.":"Claude ne répond pas : le cerveau dans le cloud n'est pas encore branché dans ton script Google. En attendant je fais sans lui.";push("ai",m);chatAdd("j",m);return false}
+  if(did)pont("delete_draft",{draftId:did}).catch(()=>{});
+  if(!ans){relayDown=T()+3*MIN;const m=CLOUD?"Claude n'a pas répondu à temps. Redemande dans un instant.":"Claude ne répond pas : le cerveau dans le cloud n'est pas encore branché dans ton script Google. En attendant je fais sans lui.";if(out.textContent.indexOf(say)===0)out.textContent=m;else push("ai",m);chatAdd("j",m);return false}
   relayDown=0;const txt=String(ans.text||"").trim(),L=(Array.isArray(ans.actions)?ans.actions:[]).filter(a=>a&&a.k);
-  const inPlace=!!replyTa()&&L.length===1&&((L[0].k==="reply"&&rid&&String(L[0].id)===rid)||(L[0].k==="mail"&&!!nm));
-  const show=async quiet=>{if(txt){if(txt.length>110)JBIG=1;push("ai",txt);chatAdd("j",txt)}if(!L.length||quiet)return;
+  const inPlace=!!replyTa()&&L.length===1&&((L[0].k==="reply"&&rid&&CUR.rid===rid&&String(L[0].id)===rid)||(L[0].k==="mail"&&!!nm&&CUR.nm===nm));
+  const show=async()=>{if(txt){if(txt.length>110)JBIG=1;push("ai",txt);chatAdd("j",txt)}if(!L.length)return;
     if(!inPlace){RQ=L.slice(1).map(a=>({a,rid:""})).concat(RQ);if(L.length>1)toast(L.length+" choses préparées : je te les montre une par une.")}
-    try{await relayAct(L[0],rid,!!nm);mark()}catch(e){toast(String(e&&e.message&&!e.code?e.message:errTxt(e)));rqNext()}};
-  if(inPlace||!bOf(bid)||window.__j.wbAuto){delete WB[bid];await show();return true}
-  WB[bid]={t0,est:est.s,ready:1,show};sfx("up");const rl="Réponse prête : touche "+bOf(bid).n+".";if(out.textContent.indexOf(say)===0)out.textContent=rl;else push("ai",rl);toast((pj?pj.n+" a ta réponse":"Réponse prête")+" : touche "+bOf(bid).n);
+    try{await relayAct(L[0],inPlace?rid:"",inPlace&&!!nm);mark()}catch(e){toast(String(e&&e.message&&!e.code?e.message:errTxt(e)));rqNext()}};
+  if(inPlace||window.__j.wbAuto){delete WB[wk];await show();return true}
+  WB[wk]={b:bid,t0,est:est.s,ready:1,show};sfx("up");const rl="Réponse prête : touche "+bOf(bid).n+".";if(out.textContent.indexOf(say)===0)out.textContent=rl;else push("ai",rl);toast((pj?pj.n+" a ta réponse":"Réponse prête")+" : touche "+bOf(bid).n);
   return true}
 /* Plusieurs choses préparées par Claude : une carte à la fois, la suivante quand celle-ci est réglée. */
 let RQ=[];const mark=()=>{if(CUR&&!CUR.nav&&!CUR.done)CUR.voice=1};
@@ -3368,7 +3376,7 @@ function rqNext(){const x=RQ.shift();if(!x)return;relayAct(x.a,x.rid).then(mark)
 async function relayAct(a,rid,nmOpen){
   if(a.k==="mail"){const to=(Array.isArray(a.to)?a.to:[]).map(String).filter(x=>/^[^\s@<>]+@[^\s@<>]+\.[a-z]{2,}$/i.test(x)),sj=String(a.sj||"").slice(0,200),ta=replyTa();
     if(ta&&nmOpen&&CUR.nm){ta.value=String(a.texte||"");ta.scrollTop=0;if(sj){CUR.nm.sj=sj;$("evW").textContent=(CUR.nm.to.length?"":"Destinataire à ajouter dans Gmail · ")+"Objet : "+sj}toast("Mail réécrit par Claude. Relis-le.");return}
-    const nmo={to,sj};showCard({b:"poste",hold:1,nm:nmo,ctx:"nouveau mail en cours",t:"Nouveau mail"+(to.length?" pour "+to.join(", "):""),w:(to.length?"":"Destinataire à ajouter dans Gmail · ")+"Objet : "+(sj||"(sans objet)"),area:String(a.texte||""),btns:[["Garder en brouillon","g",async v=>{const txt=String(v||"").trim();if(!txt)throw new Error("texte vide");await mcp.callTool("Gmail","create_draft",{to,subject:nmo.sj,body:txt});showDone("C'est fait","Brouillon créé dans Gmail, rien n'est parti. "+xp(60,"mail préparé","mail","poste"))}],["Non","",()=>showDone("Annulé","Rien n'est gardé.")]]});TA.placeholder="Dis ce qu'il faut changer";return}
+    mailCard({to,sj,txt:String(a.texte||"")});TA.placeholder="Dis ce qu'il faut changer";return}
   if(a.k==="reply"){const ta=replyTa();if(ta&&rid&&CUR.rid===String(a.id)&&rid===String(a.id)){ta.value=String(a.texte||"");ta.scrollTop=0;toast("Réponse réécrite par Claude. Relis-la.");return}
     await wtool("repondre_mail").execute({id:String(a.id),texte:String(a.texte||"")});face("poste");TA.placeholder="Dis ce qu'il faut changer";return}
   if(a.k==="event"){await wtool("creer_evenement").execute({titre:String(a.titre||"Rendez-vous"),debut:a.debut,fin:a.fin,lieu:a.lieu||undefined});face("agenda");return}
@@ -3438,6 +3446,24 @@ async function route(q,only){const n=nrm(q);let m;const nw=n.split(" ").length,w
   if(!want){push("ai",NOCL);return true}
   noteTask(t||q,id);return true}
 Object.defineProperty(__j,"relayDown",{get:()=>relayDown,set:v=>{relayDown=v}});
+
+/* ============ Mails : une seule carte, simple. Tu dictes, Claude réécrit ici, tu enregistres ou tu envoies. Rien ne part sans ton doigt sur Envoyer. ============ */
+let SENDOK=false;const DRM=lsGet("jarvis.drm")||{};
+if(BR)pont("hello",{}).then(r=>{SENDOK=!!(r&&r.cfg&&r.cfg.sendReply)},()=>{});
+function mailCard(o){const isR=!!o.rid,sub=()=>(o.did?"Brouillon enregistré dans Gmail. ":"")+(isR&&SENDOK?"Rien ne part tant que tu ne touches pas Envoyer.":"Rien ne part d'ici : l'envoi se fait dans Gmail.")+" Dis en bas ce qu'il faut changer.";
+  const free=()=>{[...$("evB").children].forEach(x=>x.disabled=false);if(CUR)$("evW").textContent=(isR?"":(o.to.length?"":"Destinataire à ajouter dans Gmail · ")+"Objet : "+(nmo.sj||"(sans objet)")+" · ")+sub()};
+  const nmo=isR?null:{to:o.to,sj:o.sj};
+  const save=async v=>{const txt=String(v||"").trim();if(!txt)throw new Error("texte vide");if(o.did){try{await pont("update_draft",{draftId:o.did,body:txt})}catch(e){o.did=""}}
+    if(!o.did){const r=await pont("create_draft",isR?{replyToMessageId:String(o.last),to:[o.from],subject:/^re\s*:/i.test(o.sj)?o.sj:"Re: "+o.sj,body:txt}:{to:o.to,subject:nmo.sj,body:txt});o.did=String(r&&r.id||"");if(!o.xp){o.xp=1;xp(60,isR?"réponse préparée":"mail préparé","mail","poste")}}
+    if(isR){DRM[o.rid]=o.did;try{localStorage.setItem("jarvis.drm",JSON.stringify(DRM))}catch(_){}}};
+  const btns=[];
+  if(isR&&SENDOK)btns.push(["Envoyer","g",async v=>{const txt=String(v||"").trim();if(!txt)throw new Error("texte vide");await pont("send_reply",{messageId:String(o.last),body:txt,draftId:o.did||""});if(DR&&o.did)DR=DR.filter(x=>x.id!==o.did);delete DRM[o.rid];try{localStorage.setItem("jarvis.drm",JSON.stringify(DRM))}catch(_){}mailGone(o.rid);showDone("Envoyé","Parti à "+o.who+" <"+o.from+">. "+xp(100,"réponse envoyée","mail","poste"))}]);
+  btns.push(["Enregistrer",isR&&SENDOK?"":"g",async v=>{await save(v);toast("Brouillon enregistré dans Gmail. Rien n'est parti.");free()}]);
+  btns.push(["Fermer","",()=>closeCard()]);
+  showCard({b:"poste",hold:1,rid:isR?o.rid:undefined,nm:nmo||undefined,ctx:isR?"réponse en cours au fil Gmail id "+o.rid:"nouveau mail en cours",t:isR?"Réponse à "+o.who+" <"+o.from+">":"Nouveau mail"+(o.to.length?" pour "+o.to.join(", "):""),w:"",m:isR?o.recv:"",area:o.txt,btns});free();TA.placeholder="Dis ce qu'il faut changer"}
+{const R=wtool("repondre_mail");if(R)R.execute=async i=>{need();const th=await thread(i.id),txt=String(i.texte||"").trim();if(!txt)throw new Error("texte vide");if(!th.from)throw new Error("destinataire introuvable");
+  mailCard({rid:String(i.id),last:th.last.id,who:th.who,from:th.from,sj:th.sj,txt,did:DRM[String(i.id)]||"",recv:th.who+" t'a écrit :\n"+(quoteless(th.last.plaintextBody||dec(th.last.snippet||""))||"(message vide)").slice(0,900)});
+  return "Réponse affichée à l'écran pour "+th.who+"."}}
 </script>
 </body>
 </html>
