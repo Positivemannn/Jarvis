@@ -3448,7 +3448,7 @@ async function route(q,only){const n=nrm(q);let m;const nw=n.split(" ").length,w
 Object.defineProperty(__j,"relayDown",{get:()=>relayDown,set:v=>{relayDown=v}});
 
 /* ============ Mails : une seule carte, simple. Tu dictes, Claude réécrit ici, tu enregistres ou tu envoies. Rien ne part sans ton doigt sur Envoyer. ============ */
-let SENDOK=false;const DRM=lsGet("jarvis.drm")||{};
+let SENDOK=false,SCODE="";const DRM=lsGet("jarvis.drm")||{};
 if(BR)pont("hello",{}).then(r=>{SENDOK=!!(r&&r.cfg&&r.cfg.sendReply)},()=>{});
 function mailCard(o){const isR=!!o.rid,sub=()=>(o.did?"Brouillon enregistré dans Gmail. ":"")+(isR&&SENDOK?"Rien ne part tant que tu ne touches pas Envoyer.":"Rien ne part d'ici : l'envoi se fait dans Gmail.")+" Dis en bas ce qu'il faut changer.";
   const free=()=>{[...$("evB").children].forEach(x=>x.disabled=false);if(CUR)$("evW").textContent=(isR?"":(o.to.length?"":"Destinataire à ajouter dans Gmail · ")+"Objet : "+(nmo.sj||"(sans objet)")+" · ")+sub()};
@@ -3457,13 +3457,22 @@ function mailCard(o){const isR=!!o.rid,sub=()=>(o.did?"Brouillon enregistré dan
     if(!o.did){const r=await pont("create_draft",isR?{replyToMessageId:String(o.last),to:[o.from],subject:/^re\s*:/i.test(o.sj)?o.sj:"Re: "+o.sj,body:txt}:{to:o.to,subject:nmo.sj,body:txt});o.did=String(r&&r.id||"");if(!o.xp){o.xp=1;xp(60,isR?"réponse préparée":"mail préparé","mail","poste")}}
     if(isR){DRM[o.rid]=o.did;try{localStorage.setItem("jarvis.drm",JSON.stringify(DRM))}catch(_){}}};
   const btns=[];
-  if(isR&&SENDOK)btns.push(["Envoyer","g",async v=>{const txt=String(v||"").trim();if(!txt)throw new Error("texte vide");await pont("send_reply",{messageId:String(o.last),body:txt,draftId:o.did||""});if(DR&&o.did)DR=DR.filter(x=>x.id!==o.did);delete DRM[o.rid];try{localStorage.setItem("jarvis.drm",JSON.stringify(DRM))}catch(_){}mailGone(o.rid);showDone("Envoyé","Parti à "+o.who+" <"+o.from+">. "+xp(100,"réponse envoyée","mail","poste"))}]);
+  if(isR&&SENDOK)btns.push(["Envoyer","g",async v=>{const txt=String(v||"").trim();if(!txt)throw new Error("texte vide");o.txt=txt;
+    if(!SCODE){try{await codeCard(o)}catch(e){toast(String(e&&e.message&&!e.code?e.message:errTxt(e)));free()}return}
+    try{await pont("send_reply",{messageId:String(o.last),body:txt,draftId:o.did||"",code:SCODE})}catch(e){const m=String(e&&e.message&&!e.code?e.message:errTxt(e));if(/code/i.test(m))SCODE="";toast(m+". Rien n'est parti.");free();return}
+    if(DR&&o.did)DR=DR.filter(x=>x.id!==o.did);delete DRM[o.rid];try{localStorage.setItem("jarvis.drm",JSON.stringify(DRM))}catch(_){}mailGone(o.rid);showDone("Envoyé","Parti à "+o.who+" <"+o.from+">. "+xp(100,"réponse envoyée","mail","poste"))}]);
   btns.push(["Enregistrer",isR&&SENDOK?"":"g",async v=>{await save(v);toast("Brouillon enregistré dans Gmail. Rien n'est parti.");free()}]);
   btns.push(["Fermer","",()=>closeCard()]);
   showCard({b:"poste",hold:1,rid:isR?o.rid:undefined,nm:nmo||undefined,ctx:isR?"réponse en cours au fil Gmail id "+o.rid:"nouveau mail en cours",t:isR?"Réponse à "+o.who+" <"+o.from+">":"Nouveau mail"+(o.to.length?" pour "+o.to.join(", "):""),w:"",m:isR?o.recv:"",area:o.txt,btns});free();TA.placeholder="Dis ce qu'il faut changer"}
 {const R=wtool("repondre_mail");if(R)R.execute=async i=>{need();const th=await thread(i.id),txt=String(i.texte||"").trim();if(!txt)throw new Error("texte vide");if(!th.from)throw new Error("destinataire introuvable");
   mailCard({rid:String(i.id),last:th.last.id,who:th.who,from:th.from,sj:th.sj,txt,did:DRM[String(i.id)]||"",recv:th.who+" t'a écrit :\n"+(quoteless(th.last.plaintextBody||dec(th.last.snippet||""))||"(message vide)").slice(0,900)});
   return "Réponse affichée à l'écran pour "+th.who+"."}}
+/* Code d'envoi : 6 chiffres, vérifiés par le script Google, gardés en mémoire jusqu'à la fermeture de l'appli, jamais enregistrés sur l'appareil. */
+async function codeCard(o){const st=await pont("code_state",{});if(st&&st.blocked)throw new Error("Envoi bloqué après 5 codes faux. Dans ton script Google, lance effacerCodeEnvoi, puis choisis un nouveau code ici");
+  const neu=!(st&&st.set);showCard({b:"poste",hold:1,t:neu?"Choisis ton code d'envoi":"Ton code d'envoi",w:neu?"6 chiffres, à retenir comme un code de carte. Il n'est gardé ni sur cet appareil ni dans Jarvis.":"Demandé une fois à chaque ouverture de Jarvis.",field:"6 chiffres",num:1,btns:[["Valider","g",async v=>{const c=String(v||"").replace(/\D/g,"");
+    try{if(c.length!==6)throw new Error("Il faut 6 chiffres");await pont(neu?"set_code":"check_code",{code:c})}catch(e){toast(String(e&&e.message&&!e.code?e.message:errTxt(e)));[...$("evB").children].forEach(x=>x.disabled=false);return}
+    SCODE=c;mailCard(o);toast(neu?"Code choisi. Touche Envoyer pour faire partir ta réponse.":"Code bon. Touche Envoyer.")}],["Retour","",()=>mailCard(o)]]});
+  const i=$("evF").querySelector("input");if(i){i.type="password";i.autocomplete="off";i.maxLength=6}}
 </script>
 </body>
 </html>
