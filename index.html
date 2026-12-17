@@ -201,10 +201,11 @@ const lsGet=k=>{try{return JSON.parse(localStorage.getItem(k)||"null")}catch(_){
 let BR=lsGet("jarvis.pont");const CFG=lsGet("jarvis.cfg")||{};
 const rx=(p,f)=>{try{return new RegExp(p,f||"i")}catch(_){return /^\b$/}};
 const CLS=(CFG.rules||[]).map(r=>[rx(r[0]),r[1]]);
-async function pontCall(br,a,p){let r,j;const fail=(c,m)=>{const e=new Error(m||c);e.code=c;return e};
-  try{r=await fetch(br.u,{method:"POST",body:JSON.stringify({k:br.k,a,p:p||{}}),redirect:"follow"})}catch(e){throw fail("server_unavailable")}
-  try{j=await r.json()}catch(e){throw fail("server_unavailable")}
-  if(!j||!j.ok)throw fail(j&&j.code||"upstream_error",j&&j.error);return j.d}
+async function pontCall(br,a,p){let r,t,j;const fail=(c,m,why)=>{const e=new Error(m||c);e.code=c;e.why=why||"";return e};
+  try{r=await fetch(br.u,{method:"POST",body:JSON.stringify({k:br.k,a,p:p||{}}),redirect:"follow"})}catch(e){throw fail("server_unavailable","","Ce navigateur n'a pas pu joindre Google ("+String(e&&e.message||e).slice(0,80)+"). Réseau coupé, bloqueur de contenu, ou adresse mal copiée.")}
+  try{t=await r.text()}catch(e){throw fail("server_unavailable","","Réponse de Google illisible.")}
+  try{j=JSON.parse(t)}catch(e){throw fail("server_unavailable","",r.status>=400?"Google a répondu « erreur "+r.status+" » : l'adresse n'est pas celle d'un déploiement actif.":/<html|<!doctype/i.test(t)?"Google a renvoyé une page au lieu d'une réponse : dans le déploiement, l'accès n'est pas « Tout le monde », ou ce n'est pas la bonne adresse.":"Réponse inattendue de Google.")}
+  if(!j||!j.ok)throw fail(j&&j.code||"upstream_error",j&&j.error,"Ton script a répondu : "+String(j&&j.error||"erreur").slice(0,120));return j.d}
 const pont=(a,p)=>{if(!BR){const e=new Error("no_bridge");e.code="no_bridge";return Promise.reject(e)}return pontCall(BR,a,p)};
 const realIso=s=>{const d=new Date(s);return isNaN(d)?s:d.toISOString()};
 window.claude={use:async n=>{
@@ -959,7 +960,7 @@ function webConnect(){let o=$("wc");if(o){o.hidden=false;return}o=el("div");o.id
   go.onclick=async()=>{const all=tu.value+"\n"+tk.value,mu=/https:\/\/script\.google\.com\/(?:a\/macros\/[\w.-]+|macros)\/s\/[\w-]+\/exec/.exec(all),mk2=/(?:^|[^0-9a-f])([0-9a-f]{64})(?![0-9a-f])/i.exec(all);
     if(!mu){st.textContent=/script\.google\.com\/[^\s]*\/dev/.test(all)?"Cette adresse finit par /dev : il me faut celle qui finit par /exec (Déployer, Gérer les déploiements).":/script\.google\.com\/[^\s]*\/edit/.test(all)?"C'est l'adresse de l'éditeur. Il me faut celle de l'application Web, qui finit par /exec.":"Je ne trouve pas l'adresse de l'application Web (elle finit par /exec).";return}
     if(!mk2){st.textContent="Je ne trouve pas la clé. Lance monCode dans le script et copie la ligne affichée.";return}
-    const u=mu[0],k=mk2[1].toLowerCase();go.disabled=true;st.textContent="Je teste…";try{const d=await pontCall({u,k},"hello");localStorage.setItem("jarvis.pont",JSON.stringify({u,k}));localStorage.setItem("jarvis.cfg",JSON.stringify(d&&d.cfg||{}));st.textContent="Connecté.";location.reload()}catch(e){go.disabled=false;st.textContent=e.code==="bad_key"?"Ton script répond, mais refuse cette clé. Relance monCode et recopie la ligne.":"Pas de réponse du script. Dans le déploiement, vérifie : exécuter en tant que « Moi », accès « Tout le monde »."}}}
+    const u=mu[0],k=mk2[1].toLowerCase();go.disabled=true;st.textContent="Je teste…";try{const d=await pontCall({u,k},"hello");localStorage.setItem("jarvis.pont",JSON.stringify({u,k}));localStorage.setItem("jarvis.cfg",JSON.stringify(d&&d.cfg||{}));st.textContent="Connecté.";location.reload()}catch(e){go.disabled=false;st.textContent=e.code==="bad_key"?"Ton script répond, mais refuse cette clé. Relance monCode et recopie la ligne.":(e.why||"Pas de réponse du script.")}}}
 function webForget(){try{localStorage.removeItem("jarvis.pont");localStorage.removeItem("jarvis.cfg")}catch(_){}location.reload()}
 if(!BR)setTimeout(webConnect,600);else pont("hello").then(d=>{try{localStorage.setItem("jarvis.cfg",JSON.stringify(d&&d.cfg||{}))}catch(_){}},()=>{});
 {const rs=renderSheet;renderSheet=function(){rs();const f=document.createDocumentFragment();f.append(el("h3",null,"Mails et agenda (pont Google)"));
