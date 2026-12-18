@@ -150,7 +150,14 @@ async function mark(env, sub, ids) { const l = await marks(env, sub); for (const
 
 /* ---------- actions (mêmes noms et mêmes réponses que le pont Google) ---------- */
 const ACTIONS = {
-  async hello(p, x) { const u = await x.env.JV.get('u:' + x.sub, 'json'); return { cfg: { me: (u && u.email) || '', sendReply: false, server: true } }; },
+  async hello(p, x) { const u = await x.env.JV.get('u:' + x.sub, 'json'), c = (await x.env.JV.get('c:' + x.sub, 'json')) || {}; return { cfg: Object.assign({}, c, { me: (u && u.email) || '', sendReply: false, server: true }) }; },
+  /* Profil de la personne (prénom, modèle de mail avec signature, règles de tri, noms) : écrit par l'appli, relu par hello. */
+  async cfg_set(p, x) {
+    const c = p && typeof p.c === 'object' && p.c ? p.c : null; if (!c) throw new Err('upstream_error', 'profil vide');
+    delete c.me; delete c.sendReply; delete c.server;
+    const s = JSON.stringify(c); if (s.length > 60000) throw new Err('upstream_error', 'profil trop gros');
+    await x.env.JV.put('c:' + x.sub, s); return { ok: true };
+  },
 
   async list_calendars(p, x) {
     const j = await x.g(C + 'users/me/calendarList?maxResults=50');
@@ -268,7 +275,7 @@ const ACTIONS = {
   async forget(p, x) {
     const u = await x.env.JV.get('u:' + x.sub, 'json');
     if (u) { try { await fetch('https://oauth2.googleapis.com/revoke', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ token: await open(x.env, u.rt) }) }); } catch (e) {} }
-    await Promise.all(['u:', 't:', 'g:', 'm:'].map(k => x.env.JV.delete(k + x.sub)).concat([x.env.JV.delete('s:' + x.sh)]));
+    await Promise.all(['u:', 't:', 'g:', 'm:', 'c:'].map(k => x.env.JV.delete(k + x.sub)).concat([x.env.JV.delete('s:' + x.sh)]));
     return { ok: true };
   }
 };
@@ -286,7 +293,7 @@ async function apiCall(req, env) {
   const f = ACTIONS[q.a]; if (!f || typeof f !== 'function') return json({ ok: false, code: 'unknown', error: 'action inconnue' });
   try {
     const x = { env, sub, sh };
-    if (['hello', 'state_get', 'state_set', 'logout', 'forget', 'code_state', 'set_code', 'check_code', 'send_reply', 'send_message', 'brain'].indexOf(q.a) < 0) x.g = api(await accessToken(env, sub));
+    if (['hello', 'cfg_set', 'state_get', 'state_set', 'logout', 'forget', 'code_state', 'set_code', 'check_code', 'send_reply', 'send_message', 'brain'].indexOf(q.a) < 0) x.g = api(await accessToken(env, sub));
     return json({ ok: true, d: await f(q.p || {}, x) });
   } catch (e) { return json({ ok: false, code: e.code || 'upstream_error', error: String(e && e.message || e).slice(0, 300) }); }
 }

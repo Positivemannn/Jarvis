@@ -1,5 +1,5 @@
 import fs from 'fs';
-let src=fs.readFileSync(''+new URL('./worker.js',import.meta.url).pathname+'','utf8');
+let src=fs.readFileSync('/mnt/project-files/transversal/jarvis/serveur/worker.js','utf8');
 fs.writeFileSync('/tmp/wt/w.mjs',src+'\nexport { raw };');
 const W=(await import('/tmp/wt/w.mjs')).default;
 const {raw}=await import('/tmp/wt/w.mjs');
@@ -35,6 +35,7 @@ const [u,k]=Buffer.from(to.split('#c=')[1],'base64').toString().split(' ');ok(u=
 ok(!JSON.stringify([...kv.values()]).includes('RT1'),'refresh token not stored in clear');ok(![...kv.keys()].some(x=>x.includes(k)),'session stored hashed');
 const call=async(a,p)=>{const r=await W.fetch(new Request(u,{method:'POST',body:JSON.stringify({k,a,p})}),env);ok(r.headers.get('Access-Control-Allow-Origin')==='https://positivemannn.github.io','cors '+a);return r.json()};
 let j=await call('hello');ok(j.ok&&j.d.cfg.me==='test@example.com'&&j.d.cfg.sendReply===false,'hello');
+j=await call('cfg_set',{c:{prenom:'Test',tpl:'Bonjour ,\n\n\n\nSig',me:'pirate@x.com',sendReply:true}});ok(j.ok,'cfg_set');j=await call('hello');ok(j.d.cfg.prenom==='Test'&&j.d.cfg.me==='test@example.com'&&j.d.cfg.sendReply===false,'hello merges profile, keeps me/sendReply');
 j=await call('search_threads',{query:'in:inbox'});ok(j.ok&&j.d.threads[0].messages[0].sender==='jean@x.fr'&&j.d.threads[0].messages[0].labelIds[0]==='UNREAD'&&j.d.threads[0].messages[0].snippet==="Salut 'toi",'search '+JSON.stringify(j).slice(0,200));
 j=await call('get_thread',{threadId:'t1'});ok(j.ok&&j.d.messages[0].plaintextBody==='Héllo ça va ?'&&j.d.messages[0].attachments[0].filename==='a.pdf','thread body');
 j=await call('create_draft',{replyToMessageId:'m1',body:'Bien le bonjour Jean,\nMerci !'});ok(j.ok&&j.d.id==='d1'&&globalThis.lastThread==='t1','draft reply');
