@@ -1,0 +1,51 @@
+import fs from 'fs';
+let src=fs.readFileSync(''+new URL('./worker.js',import.meta.url).pathname+'','utf8');
+fs.writeFileSync('/tmp/wt/w.mjs',src+'\nexport { raw };');
+const W=(await import('/tmp/wt/w.mjs')).default;
+const {raw}=await import('/tmp/wt/w.mjs');
+// KV mock
+const kv=new Map();const JV={async get(k,t){const v=kv.get(k);if(v==null)return null;return t==='json'?JSON.parse(v):v},async put(k,v){kv.set(k,v)},async delete(k){kv.delete(k)}};
+const env={GOOGLE_CLIENT_ID:'cid.apps.googleusercontent.com',GOOGLE_CLIENT_SECRET:'sekret',JV};
+const b64u=o=>Buffer.from(JSON.stringify(o)).toString('base64url');
+const calls=[];
+globalThis.fetch=async(url,opt={})=>{url=String(url);calls.push([opt.method||'GET',url]);
+ const J=(o,s=200)=>new Response(JSON.stringify(o),{status:s,headers:{'Content-Type':'application/json'}});
+ if(url.startsWith('https://oauth2.googleapis.com/token')){const p=new URLSearchParams(opt.body);
+   if(p.get('grant_type')==='authorization_code'){if(p.get('code')!=='CODE')return J({error:'x'},400);return J({access_token:'AT1',expires_in:3599,refresh_token:'RT1',scope:'openid https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/gmail.modify https://www.googleapis.com/auth/calendar',id_token:'h.'+b64u({aud:env.GOOGLE_CLIENT_ID,sub:'123',email:'test@example.com'})+'.s'})}
+   if(p.get('grant_type')==='refresh_token'){if(p.get('refresh_token')!=='RT1')return J({error:'bad'},400);return J({access_token:'AT2',expires_in:3599})}}
+ if(url.includes('/threads?'))return J({threads:[{id:'t1'}]});
+ if(url.includes('/threads/t1?format=metadata'))return J({id:'t1',messages:[{id:'m1',threadId:'t1',internalDate:'1700000000000',labelIds:['UNREAD','INBOX'],snippet:'Salut &#39;toi',payload:{headers:[{name:'From',value:'"Dupont, Jean" <jean@x.fr>'},{name:'Subject',value:'Bonjour'}]}}]});
+ if(url.includes('/threads/t1?format=full'))return J({id:'t1',messages:[{id:'m1',threadId:'t1',internalDate:'1700000000000',payload:{mimeType:'multipart/alternative',headers:[{name:'From',value:'Jean <jean@x.fr>'},{name:'To',value:'test@example.com'}],parts:[{mimeType:'text/plain',body:{data:Buffer.from('Héllo ça va ?').toString('base64url')}},{mimeType:'application/pdf',filename:'a.pdf',body:{}}]}}]});
+ if(url.includes('/messages/m1?format=metadata'))return J({id:'m1',threadId:'t1',payload:{headers:[{name:'From',value:'Jean <jean@x.fr>'},{name:'Subject',value:'Bonjour é'},{name:'Message-ID',value:'<abc@x>'}]}});
+ if(url.endsWith('/drafts')&&opt.method==='POST'){const b=JSON.parse(opt.body);globalThis.lastRaw=Buffer.from(b.message.raw,'base64url').toString();globalThis.lastThread=b.message.threadId;return J({id:'d1',message:{id:'dm1'}})}
+ if(url.includes('/calendarList?'))return J({items:[{id:'primary@x',summary:'Moi',backgroundColor:'#f00',primary:true}]});
+ if(url.includes('/calendars/primary/events?'))return J({accessRole:'owner',items:[{id:'e1',summary:'RDV',start:{dateTime:'2026-12-19T09:00:00+01:00'},end:{dateTime:'2026-12-19T10:00:00+01:00'}},{id:'e2',status:'cancelled'}]});
+ if(url.includes('/calendarList/primary'))return J({backgroundColor:'#0f0'});
+ return J({error:{message:'unmocked '+url}},500)};
+const ok=(c,m)=>{if(!c){console.log('FAIL',m);process.exitCode=1}else console.log('ok',m)};
+// login
+let r=await W.fetch(new Request('https://jarvis.t.workers.dev/login'),env);
+ok(r.status===302,'login redirect');const loc=new URL(r.headers.get('Location'));ok(loc.host==='accounts.google.com'&&loc.searchParams.get('code_challenge_method')==='S256','auth url');
+const ck=r.headers.get('Set-Cookie').split(';')[0];const state=loc.searchParams.get('state');
+// bad state
+r=await W.fetch(new Request('https://jarvis.t.workers.dev/callback?code=CODE&state=zzz',{headers:{Cookie:ck}}),env);ok(r.status===400,'bad state refused');
+r=await W.fetch(new Request('https://jarvis.t.workers.dev/callback?code=CODE&state='+state,{headers:{Cookie:ck}}),env);
+ok(r.status===302,'callback redirect');const to=r.headers.get('Location');ok(to.startsWith('https://positivemannn.github.io/Jarvis/#c='),'to app');
+const [u,k]=Buffer.from(to.split('#c=')[1],'base64').toString().split(' ');ok(u==='https://jarvis.t.workers.dev/api'&&/^[0-9a-f]{64}$/.test(k),'link format');
+ok(!JSON.stringify([...kv.values()]).includes('RT1'),'refresh token not stored in clear');ok(![...kv.keys()].some(x=>x.includes(k)),'session stored hashed');
+const call=async(a,p)=>{const r=await W.fetch(new Request(u,{method:'POST',body:JSON.stringify({k,a,p})}),env);ok(r.headers.get('Access-Control-Allow-Origin')==='https://positivemannn.github.io','cors '+a);return r.json()};
+let j=await call('hello');ok(j.ok&&j.d.cfg.me==='test@example.com'&&j.d.cfg.sendReply===false,'hello');
+j=await call('search_threads',{query:'in:inbox'});ok(j.ok&&j.d.threads[0].messages[0].sender==='jean@x.fr'&&j.d.threads[0].messages[0].labelIds[0]==='UNREAD'&&j.d.threads[0].messages[0].snippet==="Salut 'toi",'search '+JSON.stringify(j).slice(0,200));
+j=await call('get_thread',{threadId:'t1'});ok(j.ok&&j.d.messages[0].plaintextBody==='Héllo ça va ?'&&j.d.messages[0].attachments[0].filename==='a.pdf','thread body');
+j=await call('create_draft',{replyToMessageId:'m1',body:'Bien le bonjour Jean,\nMerci !'});ok(j.ok&&j.d.id==='d1'&&globalThis.lastThread==='t1','draft reply');
+ok(/In-Reply-To: <abc@x>/.test(lastRaw)&&/Subject: =\?UTF-8\?B\?/.test(lastRaw)&&/^To: Jean <jean@x.fr>/m.test(lastRaw),'draft headers');
+const bodyB64=lastRaw.split('\r\n\r\n')[1].replace(/\r\n/g,'');ok(Buffer.from(bodyB64,'base64').toString()==='Bien le bonjour Jean,\nMerci !','draft body utf8');
+j=await call('list_calendars');ok(j.ok&&j.d.calendars[0].primary,'calendars');
+j=await call('list_events',{startTime:'2026-12-19T00:00:00Z',endTime:'2026-12-20T00:00:00Z'});ok(j.ok&&j.d.events.length===1&&j.d.events[0].color==='#0f0','events');
+j=await call('send_reply',{messageId:'m1',body:'x'});ok(!j.ok,'send refused');
+j=await call('state_set',{s:{lvl:3}});j=await call('state_get');ok(j.ok&&j.d.s.lvl===3,'state');
+// token refresh after expiry
+kv.delete('t:123');j=await call('list_calendars');ok(j.ok,'refresh path');ok(calls.some(c=>c[1].includes('oauth2')&&c[0]==='POST'),'refresh called');
+// bad key
+r=await W.fetch(new Request(u,{method:'POST',body:JSON.stringify({k:'0'.repeat(64),a:'hello'})}),env);j=await r.json();ok(j.code==='bad_key','bad key');
+j=await call('logout');r=await W.fetch(new Request(u,{method:'POST',body:JSON.stringify({k,a:'hello'})}),env);j=await r.json();ok(j.code==='bad_key','logout works');
