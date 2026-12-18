@@ -6,7 +6,8 @@
 <title>Jarvis</title>
 <meta name="robots" content="noindex,nofollow">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
+<link rel="apple-touch-icon-precomposed" sizes="180x180" href="apple-touch-icon-precomposed.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -655,7 +656,7 @@ function closeCard(){CUR=null;EVC.hidden=true}
 $("evX").onclick=()=>{sfx("tap");closeCard()};
 let nextT=0;function showDone(t,m,then){const b=CUR&&CUR.b;showCard({t,m,done:1,b,btns:then===false?[]:[["Suivant","g",()=>nextItem(b)]]});clearTimeout(nextT)}
 /* la file d'un immeuble : ce qui t'y attend en vrai, puis de quoi ajouter ou agrandir */
-let PM="";const VER="18/12 à 16h55",hidS=()=>new Set(Array.isArray(G.hid)?G.hid:[]),hide=L=>{G.hid=(Array.isArray(G.hid)?G.hid:[]).concat(L.map(m=>String(m.id))).slice(-400);save()},mRead=()=>{const h=hidS();return MAIL.live?MAIL.inbox.filter(m=>!m.un&&!h.has(String(m.id))).sort((a,b)=>b.t-a.t):[]},mReadOld=()=>MAIL.live?MAIL.inbox.filter(m=>!m.un).sort((a,b)=>b.t-a.t):[],mWait=()=>mRead().filter(m=>!m.mine&&!m.auto).slice(0,20),mOld=()=>mRead().filter(m=>m.mine||m.auto).slice(0,20);function setPM(v){PM=v;QI.poste=0;drawItem("poste")}
+let PM="";const VER="18/12 à 16h58",hidS=()=>new Set(Array.isArray(G.hid)?G.hid:[]),hide=L=>{G.hid=(Array.isArray(G.hid)?G.hid:[]).concat(L.map(m=>String(m.id))).slice(-400);save()},mRead=()=>{const h=hidS();return MAIL.live?MAIL.inbox.filter(m=>!m.un&&!h.has(String(m.id))).sort((a,b)=>b.t-a.t):[]},mReadOld=()=>MAIL.live?MAIL.inbox.filter(m=>!m.un).sort((a,b)=>b.t-a.t):[],mWait=()=>mRead().filter(m=>!m.mine&&!m.auto).slice(0,20),mOld=()=>mRead().filter(m=>m.mine||m.auto).slice(0,20);function setPM(v){PM=v;QI.poste=0;drawItem("poste")}
 const QI={};function queue(id){const t=T(),q=[],b=bOf(id);
   if(id==="poste"){for(const m of unread().sort((a,b)=>a.t-b.t))q.push({k:"mail",key:"m"+m.id,m});if(DR)for(const d of DR.slice(0,8))q.push({k:"draft",key:"d"+d.id,d});if(PM==="wait"||PM==="old"){q.length=0;for(const m of(PM==="wait"?mWait():mOld()))q.push({k:"mail",key:"m"+m.id,m,pm:PM});q.push({k:"back",key:"back"})}else if(mWait().length+mOld().length)q.push({k:"more",key:"more"})}
   else if(id==="agenda"){for(const e of pendEv())q.push({k:"ev",key:"e"+e.id+e.s,e});q.push({k:"day",key:"day"})}
