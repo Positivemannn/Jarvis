@@ -20,6 +20,8 @@ globalThis.fetch=async(url,opt={})=>{url=String(url);calls.push([opt.method||'GE
  if(url.includes('/threads/t1?format=metadata'))return J({id:'t1',messages:[{id:'m1',threadId:'t1',internalDate:'1700000000000',labelIds:['UNREAD','INBOX'],snippet:'Salut &#39;toi',payload:{headers:[{name:'From',value:'"Dupont, Jean" <jean@x.fr>'},{name:'Subject',value:'Bonjour'}]}}]});
  if(url.includes('/threads/t1?format=full'))return J({id:'t1',messages:[{id:'m1',threadId:'t1',internalDate:'1700000000000',payload:{mimeType:'multipart/alternative',headers:[{name:'From',value:'Jean <jean@x.fr>'},{name:'To',value:'test@example.com'}],parts:[{mimeType:'text/plain',body:{data:Buffer.from('Héllo ça va ?').toString('base64url')}},{mimeType:'application/pdf',filename:'a.pdf',body:{}}]}}]});
  if(url.includes('/messages/m1?format=metadata'))return J({id:'m1',threadId:'t1',payload:{headers:[{name:'From',value:'Jean <jean@x.fr>'},{name:'Subject',value:'Bonjour é'},{name:'Message-ID',value:'<abc@x>'}]}});
+ if(url.endsWith('/messages/send')&&opt.method==='POST'){const b=JSON.parse(opt.body);globalThis.sentRaw=Buffer.from(b.raw,'base64url').toString();globalThis.sentThread=b.threadId;return J({id:'s1'})}
+ if(/\/drafts\/d9$/.test(url)&&opt.method==='DELETE'){globalThis.delD=1;return new Response(null,{status:204})}
  if(url.endsWith('/drafts')&&opt.method==='POST'){const b=JSON.parse(opt.body);globalThis.lastRaw=Buffer.from(b.message.raw,'base64url').toString();globalThis.lastThread=b.message.threadId;return J({id:'d1',message:{id:'dm1'}})}
  if(url.includes('/calendarList?'))return J({items:[{id:'primary@x',summary:'Moi',backgroundColor:'#f00',primary:true}]});
  if(url.includes('/calendars/primary/events?'))return J({accessRole:'owner',items:[{id:'e1',summary:'RDV',start:{dateTime:'2026-12-19T09:00:00+01:00'},end:{dateTime:'2026-12-19T10:00:00+01:00'}},{id:'e2',status:'cancelled'}]});
@@ -37,8 +39,8 @@ ok(r.status===302,'callback redirect');const to=r.headers.get('Location');ok(to.
 const [u,k]=Buffer.from(to.split('#c=')[1],'base64').toString().split(' ');ok(u==='https://jarvis.t.workers.dev/api'&&/^[0-9a-f]{64}$/.test(k),'link format');
 ok(!JSON.stringify([...kv.values()]).includes('RT1'),'refresh token not stored in clear');ok(![...kv.keys()].some(x=>x.includes(k)),'session stored hashed');
 const call=async(a,p)=>{const r=await W.fetch(new Request(u,{method:'POST',body:JSON.stringify({k,a,p})}),env);ok(r.headers.get('Access-Control-Allow-Origin')==='https://positivemannn.github.io','cors '+a);return r.json()};
-let j=await call('hello');ok(j.ok&&j.d.cfg.me==='test@example.com'&&j.d.cfg.sendReply===false,'hello');
-j=await call('cfg_set',{c:{prenom:'Test',tpl:'Bonjour ,\n\n\n\nSig',me:'pirate@x.com',sendReply:true}});ok(j.ok,'cfg_set');j=await call('hello');ok(j.d.cfg.prenom==='Test'&&j.d.cfg.me==='test@example.com'&&j.d.cfg.sendReply===false,'hello merges profile, keeps me/sendReply');
+let j=await call('hello');ok(j.ok&&j.d.cfg.me==='test@example.com'&&j.d.cfg.sendReply===true,'hello');
+j=await call('cfg_set',{c:{prenom:'Test',tpl:'Bonjour ,\n\n\n\nSig',me:'pirate@x.com',sendReply:true}});ok(j.ok,'cfg_set');j=await call('hello');ok(j.d.cfg.prenom==='Test'&&j.d.cfg.me==='test@example.com'&&j.d.cfg.sendReply===true,'hello merges profile, keeps me/sendReply');
 j=await call('brain',{id:'abc123'});ok(j.ok&&j.d.on===false&&!globalThis.lastFire,'brain off without routine config');
 env.CERVEAU_URL='https://api.anthropic.com/v1/claude_code/routines/trig_X/fire';env.CERVEAU_JETON='tok';env.CERVEAU_POUR='autre@example.com';
 j=await call('brain',{id:'abc123'});ok(j.ok&&j.d.on===false&&!globalThis.lastFire,'brain refused for another account');
@@ -60,7 +62,17 @@ ok(/In-Reply-To: <abc@x>/.test(lastRaw)&&/Subject: =\?UTF-8\?B\?/.test(lastRaw)&
 const bodyB64=lastRaw.split('\r\n\r\n')[1].replace(/\r\n/g,'');ok(Buffer.from(bodyB64,'base64').toString()==='Bien le bonjour Jean,\nMerci !','draft body utf8');
 j=await call('list_calendars');ok(j.ok&&j.d.calendars[0].primary,'calendars');
 j=await call('list_events',{startTime:'2026-12-19T00:00:00Z',endTime:'2026-12-20T00:00:00Z'});ok(j.ok&&j.d.events.length===1&&j.d.events[0].color==='#0f0','events');
-j=await call('send_reply',{messageId:'m1',body:'x'});ok(!j.ok,'send refused');
+j=await call('send_reply',{messageId:'m1',body:'x'});ok(!j.ok&&/aucun code/.test(j.error),'send refused without code');
+j=await call('code_state');ok(j.ok&&j.d.on&&!j.d.set&&!j.d.blocked,'code_state empty');
+j=await call('set_code',{code:'12a456'});ok(!j.ok,'bad code format refused');
+j=await call('set_code',{code:'123456'});ok(j.ok,'set_code');ok(!JSON.stringify([...kv.values()]).includes('123456'),'code not stored in clear');
+j=await call('set_code',{code:'654321'});ok(!j.ok,'code cannot be replaced');
+j=await call('check_code',{code:'000000'});ok(!j.ok&&/encore 4/.test(j.error),'wrong code counted');
+j=await call('check_code',{code:'123456'});ok(j.ok,'right code resets count');
+j=await call('send_reply',{messageId:'m1',body:'Merci Jean',code:'123456',draftId:'d9'});ok(j.ok&&j.d.to==='jean@x.fr'&&globalThis.sentThread==='t1'&&/^To: Jean <jean@x.fr>/m.test(globalThis.sentRaw)&&/In-Reply-To: <abc@x>/.test(globalThis.sentRaw)&&globalThis.delD===1,'send_reply sends to sender in thread and drops draft');
+for(let i=0;i<5;i++)await call('check_code',{code:'999999'});j=await call('code_state');ok(j.d.blocked,'blocked after 5 wrong');
+j=await call('send_reply',{messageId:'m1',body:'x',code:'123456'});ok(!j.ok&&/bloqué/.test(j.error),'blocked even with right code');
+for(const k of [...kv.keys()].filter(k=>k.startsWith('e:')))kv.delete(k);
 j=await call('state_set',{s:{lvl:3}});j=await call('state_get');ok(j.ok&&j.d.s.lvl===3,'state');
 // token refresh after expiry
 kv.delete('t:123');j=await call('list_calendars');ok(j.ok,'refresh path');ok(calls.some(c=>c[1].includes('oauth2')&&c[0]==='POST'),'refresh called');

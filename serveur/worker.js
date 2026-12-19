@@ -81,6 +81,7 @@ async function callback(req, env) {
   const rt = t.refresh_token ? await seal(env, t.refresh_token) : old && old.rt;
   if (!rt) return html('Connexion incomplète', '<p>Google n\'a pas donné d\'accès durable. Relance la connexion.</p>', 400);
   await env.JV.put(uk, JSON.stringify({ rt, email: idt.email || '', since: (old && old.since) || Date.now() }));
+  { const ek = 'e:' + idt.sub, ec = await env.JV.get(ek, 'json'); if (ec && ec.n >= 5) await env.JV.delete(ek); } /* 5 codes faux : une nouvelle connexion Google remet le code à choisir */
   await env.JV.put('t:' + idt.sub, await seal(env, JSON.stringify({ at: t.access_token, exp: Date.now() + (Number(t.expires_in) || 3000) * 1000 - 120000 })), { expirationTtl: 3600 });
   const token = rand(32);
   await env.JV.put('s:' + await sha(token), idt.sub, { expirationTtl: SESSION_DAYS * 86400 });
@@ -151,10 +152,22 @@ const marks = async (env, sub) => (await env.JV.get('m:' + sub, 'json')) || [];
 async function mark(env, sub, ids) { const l = await marks(env, sub); for (const i of ids) if (i && l.indexOf(i) < 0) l.push(i); await env.JV.put('m:' + sub, JSON.stringify(l.slice(-300))); }
 
 /* ---------- actions (mêmes noms et mêmes réponses que le pont Google) ---------- */
+async function slow(code, salt) {
+  const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(code), 'PBKDF2', false, ['deriveBits']);
+  const b = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: new TextEncoder().encode(salt), iterations: 100000 }, k, 256);
+  return [...new Uint8Array(b)].map(v => v.toString(16).padStart(2, '0')).join('');
+}
+async function codeOk(x, code) {
+  const k = 'e:' + x.sub, c = await x.env.JV.get(k, 'json');
+  if (!c || !c.h) throw new Err('upstream_error', "aucun code d'envoi choisi");
+  if (c.n >= 5) throw new Err('upstream_error', 'envoi bloqué après 5 codes faux : déconnecte-toi et reconnecte-toi avec Google');
+  if (!/^\d{6}$/.test(String(code || '')) || await slow(String(code), c.salt) !== c.h) { c.n = (c.n || 0) + 1; await x.env.JV.put(k, JSON.stringify(c)); throw new Err('upstream_error', 'code faux, encore ' + Math.max(0, 5 - c.n) + ' essai(s)'); }
+  if (c.n) { c.n = 0; await x.env.JV.put(k, JSON.stringify(c)); }
+}
 const routineOk = (e, u) => !!(e.CERVEAU_URL && e.CERVEAU_JETON && e.CERVEAU_POUR && u && u.email &&
   String(u.email).toLowerCase() === String(e.CERVEAU_POUR).toLowerCase() && /^https:\/\/api\.anthropic\.com\/v1\/claude_code\/routines\/[\w-]+\/fire$/.test(e.CERVEAU_URL));
 const ACTIONS = {
-  async hello(p, x) { const u = await x.env.JV.get('u:' + x.sub, 'json'), c = (await x.env.JV.get('c:' + x.sub, 'json')) || {}; return { cfg: Object.assign({}, c, { me: (u && u.email) || '', sendReply: false, server: true, brain: x.env.ANTHROPIC_API_KEY ? 'api' : routineOk(x.env, u) ? 'routine' : 'none' }) }; },
+  async hello(p, x) { const u = await x.env.JV.get('u:' + x.sub, 'json'), c = (await x.env.JV.get('c:' + x.sub, 'json')) || {}; return { cfg: Object.assign({}, c, { me: (u && u.email) || '', sendReply: true, server: true, brain: x.env.ANTHROPIC_API_KEY ? 'api' : routineOk(x.env, u) ? 'routine' : 'none' }) }; },
   /* Cerveau : Claude Haiku 5.5, sans outil, propose des actions que la personne valide (voir brain.js). */
   async think(p, x) { const cfg = (await x.env.JV.get('c:' + x.sub, 'json')) || {}; return brainThink(p.req || {}, x, ACTIONS, cfg); },
   /* Profil de la personne (prénom, modèle de mail avec signature, règles de tri, noms) : écrit par l'appli, relu par hello. */
@@ -264,11 +277,28 @@ const ACTIONS = {
   },
   async delete_draft(p, x) { await x.g(G + 'drafts/' + encodeURIComponent(p.draftId), { method: 'DELETE' }); return { ok: true }; },
 
-  /* Envoi : coupé dans cette version d'essai. */
-  async code_state() { return { on: false, set: false, blocked: false }; },
-  async set_code() { throw new Err('upstream_error', "l'envoi depuis Jarvis n'est pas encore ouvert : envoie depuis Gmail"); },
-  async check_code() { throw new Err('upstream_error', "l'envoi depuis Jarvis n'est pas encore ouvert : envoie depuis Gmail"); },
-  async send_reply() { throw new Err('upstream_error', "l'envoi depuis Jarvis n'est pas encore ouvert : envoie depuis Gmail"); },
+  /* Envoi : seulement une RÉPONSE à un message reçu, à son expéditeur, après le code d'envoi à 6 chiffres de la personne.
+     Seule une empreinte lente du code est gardée (PBKDF2). 5 codes faux : envoi bloqué jusqu'à une nouvelle connexion Google. */
+  async code_state(p, x) { const c = await x.env.JV.get('e:' + x.sub, 'json'); return { on: true, set: !!(c && c.h), blocked: !!(c && c.n >= 5) }; },
+  async set_code(p, x) {
+    const k = 'e:' + x.sub, c = await x.env.JV.get(k, 'json');
+    if (c && c.h) throw new Err('upstream_error', "un code d'envoi existe déjà");
+    if (!/^\d{6}$/.test(String(p.code || ''))) throw new Err('upstream_error', 'il faut 6 chiffres');
+    const salt = rand(16); await x.env.JV.put(k, JSON.stringify({ salt, h: await slow(String(p.code), salt), n: 0 })); return { ok: true };
+  },
+  async check_code(p, x) { await codeOk(x, p.code); return { ok: true }; },
+  async send_reply(p, x) {
+    await codeOk(x, p.code);
+    const body = String(p.body || '').trim(); if (!body) throw new Err('upstream_error', 'texte vide');
+    const m = await x.g(G + 'messages/' + encodeURIComponent(String(p.messageId || '')) + '?format=metadata&metadataHeaders=From&metadataHeaders=Reply-To&metadataHeaders=Subject&metadataHeaders=Message-ID&metadataHeaders=References');
+    const u = await x.env.JV.get('u:' + x.sub, 'json'), me = String(u && u.email || '').toLowerCase();
+    const to = hdr(m, 'Reply-To') || hdr(m, 'From'), de = (emails(to)[0] || '').toLowerCase();
+    if (!de || de === me) throw new Err('upstream_error', "je ne réponds qu'à un message que tu as reçu");
+    const mid = hdr(m, 'Message-ID'), sj = hdr(m, 'Subject');
+    await x.g(G + 'messages/send', { method: 'POST', body: { threadId: m.threadId, raw: raw({ To: to, Subject: /^re:/i.test(sj) ? sj : 'Re: ' + sj, 'In-Reply-To': mid, References: (hdr(m, 'References') + ' ' + mid).trim() }, body) } });
+    if (p.draftId) { try { await x.g(G + 'drafts/' + encodeURIComponent(String(p.draftId)), { method: 'DELETE' }); } catch (e) {} }
+    return { ok: true, to: de };
+  },
   async send_message() { throw new Err('upstream_error', "l'envoi depuis Jarvis n'est pas encore ouvert : envoie depuis Gmail"); },
   /* Cerveau sans clé API, pour le propriétaire seul : lance sa tâche Claude dans le cloud (abonnement Claude), qui lit la demande
      dans le brouillon « [Jarvis] demande <id> » et répond par un brouillon. Réservé au compte CERVEAU_POUR : servir d'autres
@@ -293,7 +323,7 @@ const ACTIONS = {
   async forget(p, x) {
     const u = await x.env.JV.get('u:' + x.sub, 'json');
     if (u) { try { await fetch('https://oauth2.googleapis.com/revoke', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ token: await open(x.env, u.rt) }) }); } catch (e) {} }
-    await Promise.all(['u:', 't:', 'g:', 'm:', 'c:'].map(k => x.env.JV.delete(k + x.sub)).concat([x.env.JV.delete('s:' + x.sh)]));
+    await Promise.all(['u:', 't:', 'g:', 'm:', 'c:', 'e:'].map(k => x.env.JV.delete(k + x.sub)).concat([x.env.JV.delete('s:' + x.sh)]));
     return { ok: true };
   }
 };
@@ -311,7 +341,7 @@ async function apiCall(req, env) {
   const f = ACTIONS[q.a]; if (!f || typeof f !== 'function') return json({ ok: false, code: 'unknown', error: 'action inconnue' });
   try {
     const x = { env, sub, sh };
-    if (['hello', 'cfg_set', 'state_get', 'state_set', 'logout', 'forget', 'code_state', 'set_code', 'check_code', 'send_reply', 'send_message', 'brain'].indexOf(q.a) < 0) x.g = api(await accessToken(env, sub));
+    if (['hello', 'cfg_set', 'state_get', 'state_set', 'logout', 'forget', 'code_state', 'set_code', 'check_code', 'send_message', 'brain'].indexOf(q.a) < 0) x.g = api(await accessToken(env, sub));
     return json({ ok: true, d: await f(q.p || {}, x) });
   } catch (e) { return json({ ok: false, code: e.code || 'upstream_error', error: String(e && e.message || e).slice(0, 300) }); }
 }
