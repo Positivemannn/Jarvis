@@ -141,7 +141,7 @@ function msg(m, full) {
 const encHeader = s => /^[\x20-\x7e]*$/.test(s) ? s : '=?UTF-8?B?' + utf8b64(s) + '?=';
 function raw(h, body) {
   const lines = [];
-  for (const k of ['To', 'Cc', 'Bcc', 'Subject', 'In-Reply-To', 'References']) if (h[k]) lines.push(k + ': ' + (k === 'Subject' ? encHeader(h[k]) : h[k]));
+  for (const k of ['To', 'Cc', 'Bcc', 'Subject', 'In-Reply-To', 'References']) if (h[k]) { const v = String(h[k]).replace(/[\r\n]+/g, ' '); lines.push(k + ': ' + (k === 'Subject' ? encHeader(v) : v)); }
   lines.push('MIME-Version: 1.0', 'Content-Type: text/plain; charset="UTF-8"', 'Content-Transfer-Encoding: base64', '', utf8b64(body || '').replace(/.{76}/g, '$&\r\n'));
   return b64url(enc.encode(lines.join('\r\n')));
 }
