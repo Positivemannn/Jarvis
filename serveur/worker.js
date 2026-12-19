@@ -184,8 +184,9 @@ const ACTIONS = {
     if (isNaN(a) || isNaN(b) || b <= a) throw new Err('upstream_error', 'horaire invalide');
     const body = { summary: String(p.summary || 'Sans titre'), start: { dateTime: a.toISOString() }, end: { dateTime: b.toISOString() } };
     if (p.location) body.location = String(p.location);
+    if (/^(?:[1-9]|1[01])$/.test(String(p.colorId || ''))) body.colorId = String(p.colorId);
     const j = await x.g(C + 'calendars/' + encodeURIComponent(p.calendarId || 'primary') + '/events', { method: 'POST', body });
-    return { id: j.id };
+    return { id: j.id, colorId: j.colorId || '' };
   },
   async delete_event(p, x) {
     const u = C + 'calendars/' + encodeURIComponent(p.calendarId || 'primary') + '/events/' + encodeURIComponent(p.eventId);
@@ -204,7 +205,8 @@ const ACTIONS = {
     }
     if (p.summary != null && String(p.summary).trim()) body.summary = String(p.summary).trim();
     if (p.location != null) body.location = String(p.location);
-    const j = await x.g(u, { method: 'PATCH', body }); return { id: j.id };
+    if (p.colorId != null) { const c = String(p.colorId); if (c && !/^(?:[1-9]|1[01])$/.test(c)) throw new Err('upstream_error', 'couleur inconnue'); body.colorId = c || null; }
+    const j = await x.g(u, { method: 'PATCH', body }); return { id: j.id, colorId: j.colorId || '' };
   },
 
   async search_threads(p, x) {
