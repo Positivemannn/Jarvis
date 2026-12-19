@@ -1,5 +1,6 @@
 import fs from 'fs';
 let src=fs.readFileSync('/mnt/project-files/transversal/jarvis/serveur/worker.js','utf8');
+fs.mkdirSync('/tmp/wt',{recursive:true});fs.copyFileSync('/mnt/project-files/transversal/jarvis/serveur/brain.js','/tmp/wt/brain.js');try{fs.symlinkSync('/tmp/wbuild/node_modules','/tmp/wt/node_modules')}catch(_){}
 fs.writeFileSync('/tmp/wt/w.mjs',src+'\nexport { raw };');
 const W=(await import('/tmp/wt/w.mjs')).default;
 const {raw}=await import('/tmp/wt/w.mjs');
@@ -9,6 +10,7 @@ const env={GOOGLE_CLIENT_ID:'cid.apps.googleusercontent.com',GOOGLE_CLIENT_SECRE
 const b64u=o=>Buffer.from(JSON.stringify(o)).toString('base64url');
 const calls=[];
 globalThis.fetch=async(url,opt={})=>{url=String(url);calls.push([opt.method||'GET',url]);
+ if(url.startsWith('https://api.anthropic.com/v1/messages')){globalThis.lastClaude=JSON.parse(opt.body);return new Response(JSON.stringify({id:'msg_1',type:'message',role:'assistant',model:'claude-haiku-5-5',content:[{type:'text',text:JSON.stringify({text:'Demain 10h : rendez-vous.',actions:[{k:'reply',id:'t1',who:'Jean Dupont',texte:'Bonjour Jean,\n\nOK.\n\nSig',to:[],sj:'',titre:'',debut:'',fin:'',lieu:'',t:'',h:'',b:''}]})}],stop_reason:'end_turn',stop_sequence:null,usage:{input_tokens:10,output_tokens:10}}),{status:200,headers:{'Content-Type':'application/json','request-id':'r1'}})}
  const J=(o,s=200)=>new Response(JSON.stringify(o),{status:s,headers:{'Content-Type':'application/json'}});
  if(url.startsWith('https://oauth2.googleapis.com/token')){const p=new URLSearchParams(opt.body);
    if(p.get('grant_type')==='authorization_code'){if(p.get('code')!=='CODE')return J({error:'x'},400);return J({access_token:'AT1',expires_in:3599,refresh_token:'RT1',scope:'openid https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/gmail.modify https://www.googleapis.com/auth/calendar',id_token:'h.'+b64u({aud:env.GOOGLE_CLIENT_ID,sub:'123',email:'test@example.com'})+'.s'})}
@@ -36,6 +38,13 @@ ok(!JSON.stringify([...kv.values()]).includes('RT1'),'refresh token not stored i
 const call=async(a,p)=>{const r=await W.fetch(new Request(u,{method:'POST',body:JSON.stringify({k,a,p})}),env);ok(r.headers.get('Access-Control-Allow-Origin')==='https://positivemannn.github.io','cors '+a);return r.json()};
 let j=await call('hello');ok(j.ok&&j.d.cfg.me==='test@example.com'&&j.d.cfg.sendReply===false,'hello');
 j=await call('cfg_set',{c:{prenom:'Test',tpl:'Bonjour ,\n\n\n\nSig',me:'pirate@x.com',sendReply:true}});ok(j.ok,'cfg_set');j=await call('hello');ok(j.d.cfg.prenom==='Test'&&j.d.cfg.me==='test@example.com'&&j.d.cfg.sendReply===false,'hello merges profile, keeps me/sendReply');
+j=await call('think',{req:{id:'r1',q:'que dois-je faire demain'}});ok(j.ok===false&&/pas encore branché/.test(j.error),'think without key refused');
+env.ANTHROPIC_API_KEY='sk-test';
+j=await call('think',{req:{id:'r1',q:'réponds à Jean',hidden:'Il est en train de répondre au fil Gmail id t1.',ctx:{card:'',tasks:['Boîte | Pitch'],b:['pb = Boîte']}}});
+ok(j.ok&&j.d.text.startsWith('Demain')&&j.d.actions.length===1&&j.d.actions[0].k==='reply'&&j.d.actions[0].id==='t1'&&!('lieu' in j.d.actions[0]),'think returns text and cleaned actions');
+ok(globalThis.lastClaude.model==='claude-haiku-5-5'&&!globalThis.lastClaude.tools&&/Sig/.test(globalThis.lastClaude.system)&&/fil_ouvert/.test(globalThis.lastClaude.messages[0].content)&&/Bonjour é|t1/.test(globalThis.lastClaude.messages[0].content),'claude request: haiku, no tools, signature, open thread');
+ok(globalThis.lastClaude.output_config&&globalThis.lastClaude.output_config.format&&globalThis.lastClaude.output_config.effort==='low','structured output + low effort');
+for(const k of [...kv.keys()].filter(k=>k.startsWith('n:')))kv.set(k,'200');j=await call('think',{req:{id:'r2',q:'x'}});ok(j.ok===false&&/plafond/.test(j.error),'daily cap');
 j=await call('search_threads',{query:'in:inbox'});ok(j.ok&&j.d.threads[0].messages[0].sender==='jean@x.fr'&&j.d.threads[0].messages[0].labelIds[0]==='UNREAD'&&j.d.threads[0].messages[0].snippet==="Salut 'toi",'search '+JSON.stringify(j).slice(0,200));
 j=await call('get_thread',{threadId:'t1'});ok(j.ok&&j.d.messages[0].plaintextBody==='Héllo ça va ?'&&j.d.messages[0].attachments[0].filename==='a.pdf','thread body');
 j=await call('create_draft',{replyToMessageId:'m1',body:'Bien le bonjour Jean,\nMerci !'});ok(j.ok&&j.d.id==='d1'&&globalThis.lastThread==='t1','draft reply');

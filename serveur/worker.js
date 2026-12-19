@@ -2,7 +2,7 @@
  * SERVEUR JARVIS (Cloudflare Worker) : « Se connecter avec Google »
  * Remplace le script Google à installer : même langage que le pont ({k, a, p} -> {ok, d}).
  *
- * Réglages dans Cloudflare (Settings > Variables and Secrets), jamais dans ce fichier :
+ * Réglages dans Cloudflare (Settings > Variables and Secrets), jamais dans ce fichier (ANTHROPIC_API_KEY : voir brain.js) :
  *   GOOGLE_CLIENT_ID      (texte)  identifiant du client OAuth Google
  *   GOOGLE_CLIENT_SECRET  (secret) secret du client OAuth Google
  * Liaison KV : JV (stockage des sessions, accès Google chiffrés, sauvegardes du jeu)
@@ -13,6 +13,8 @@
  *  - aucun mail n'est stocké : lu à la demande, renvoyé, oublié ;
  *  - AUCUN ENVOI de mail dans cette version : brouillons seulement.
  * ============================================================ */
+
+import { think as brainThink } from './brain.js';
 
 const APP = 'https://positivemannn.github.io/Jarvis/';
 const ORIGIN = 'https://positivemannn.github.io';
@@ -151,6 +153,8 @@ async function mark(env, sub, ids) { const l = await marks(env, sub); for (const
 /* ---------- actions (mêmes noms et mêmes réponses que le pont Google) ---------- */
 const ACTIONS = {
   async hello(p, x) { const u = await x.env.JV.get('u:' + x.sub, 'json'), c = (await x.env.JV.get('c:' + x.sub, 'json')) || {}; return { cfg: Object.assign({}, c, { me: (u && u.email) || '', sendReply: false, server: true }) }; },
+  /* Cerveau : Claude Haiku 5.5, sans outil, propose des actions que la personne valide (voir brain.js). */
+  async think(p, x) { const cfg = (await x.env.JV.get('c:' + x.sub, 'json')) || {}; return brainThink(p.req || {}, x, ACTIONS, cfg); },
   /* Profil de la personne (prénom, modèle de mail avec signature, règles de tri, noms) : écrit par l'appli, relu par hello. */
   async cfg_set(p, x) {
     const c = p && typeof p.c === 'object' && p.c ? p.c : null; if (!c) throw new Err('upstream_error', 'profil vide');

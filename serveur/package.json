@@ -1,0 +1,10 @@
+{
+  "name": "jarvis-serveur",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "esbuild worker.js --bundle --format=esm --platform=browser --conditions=worker,browser --target=es2022 --minify --outfile=dist/worker.js"
+  },
+  "dependencies": { "@anthropic-ai/sdk": "1.23.0", "zod": "4.6.7" },
+  "devDependencies": { "esbuild": "*" }
+}
