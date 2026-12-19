@@ -42,7 +42,7 @@ function system(cfg) {
     "- k=task : seulement si elle demande d'ajouter ou de noter quelque chose. t = la tâche en quelques mots, h = code d'immeuble.",
     "- k=done : elle dit avoir fait une tâche. t = mots de la tâche.",
     "- k=open : ouvrir un immeuble. b = poste, agenda ou code d'immeuble.",
-    "Aucune action si elle pose seulement une question. Si la demande dit qu'elle corrige une réponse ou un mail en cours, renvoie l'action reply (ou mail) avec le texte complet réécrit, en gardant ce qu'elle n'a pas demandé d'enlever.",
+    "Aucune action si elle pose seulement une question. Si la demande dit qu'elle corrige une réponse ou un mail en cours, renvoie l'action reply (ou mail) avec le texte complet réécrit, en gardant ce qu'elle n'a pas demandé d'enlever. « rediger_reponse » veut dire l'action reply, « rediger_mail » l'action mail.",
     "",
     "Ses mails : ouverture « " + open + " Prénom, » (prénom du destinataire, jamais son nom de famille)" + (sig ? ', signature exacte :\n' + sig : '') + "\n" + (cfg.style ? 'Style : ' + cut(cfg.style, 600) + '\n' : '') + "Si le fil est déjà au vouvoiement, garde le vouvoiement. N'invente aucun fait, chiffre, date ou engagement : écris [à compléter]. Si tu ne sais pas quoi répondre sans inventer, ne rédige rien et demande-lui en une phrase.",
     cfg.contexte ? '\nCe qui compte pour elle en ce moment : ' + cut(cfg.contexte, 900) : '',

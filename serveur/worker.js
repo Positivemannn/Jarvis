@@ -151,14 +151,16 @@ const marks = async (env, sub) => (await env.JV.get('m:' + sub, 'json')) || [];
 async function mark(env, sub, ids) { const l = await marks(env, sub); for (const i of ids) if (i && l.indexOf(i) < 0) l.push(i); await env.JV.put('m:' + sub, JSON.stringify(l.slice(-300))); }
 
 /* ---------- actions (mêmes noms et mêmes réponses que le pont Google) ---------- */
+const routineOk = (e, u) => !!(e.CERVEAU_URL && e.CERVEAU_JETON && e.CERVEAU_POUR && u && u.email &&
+  String(u.email).toLowerCase() === String(e.CERVEAU_POUR).toLowerCase() && /^https:\/\/api\.anthropic\.com\/v1\/claude_code\/routines\/[\w-]+\/fire$/.test(e.CERVEAU_URL));
 const ACTIONS = {
-  async hello(p, x) { const u = await x.env.JV.get('u:' + x.sub, 'json'), c = (await x.env.JV.get('c:' + x.sub, 'json')) || {}; return { cfg: Object.assign({}, c, { me: (u && u.email) || '', sendReply: false, server: true }) }; },
+  async hello(p, x) { const u = await x.env.JV.get('u:' + x.sub, 'json'), c = (await x.env.JV.get('c:' + x.sub, 'json')) || {}; return { cfg: Object.assign({}, c, { me: (u && u.email) || '', sendReply: false, server: true, brain: x.env.ANTHROPIC_API_KEY ? 'api' : routineOk(x.env, u) ? 'routine' : 'none' }) }; },
   /* Cerveau : Claude Haiku 5.5, sans outil, propose des actions que la personne valide (voir brain.js). */
   async think(p, x) { const cfg = (await x.env.JV.get('c:' + x.sub, 'json')) || {}; return brainThink(p.req || {}, x, ACTIONS, cfg); },
   /* Profil de la personne (prénom, modèle de mail avec signature, règles de tri, noms) : écrit par l'appli, relu par hello. */
   async cfg_set(p, x) {
     const c = p && typeof p.c === 'object' && p.c ? p.c : null; if (!c) throw new Err('upstream_error', 'profil vide');
-    delete c.me; delete c.sendReply; delete c.server;
+    delete c.me; delete c.sendReply; delete c.server; delete c.brain;
     const s = JSON.stringify(c); if (s.length > 60000) throw new Err('upstream_error', 'profil trop gros');
     await x.env.JV.put('c:' + x.sub, s); return { ok: true };
   },
@@ -268,7 +270,17 @@ const ACTIONS = {
   async check_code() { throw new Err('upstream_error', "l'envoi depuis Jarvis n'est pas encore ouvert : envoie depuis Gmail"); },
   async send_reply() { throw new Err('upstream_error', "l'envoi depuis Jarvis n'est pas encore ouvert : envoie depuis Gmail"); },
   async send_message() { throw new Err('upstream_error', "l'envoi depuis Jarvis n'est pas encore ouvert : envoie depuis Gmail"); },
-  async brain() { throw new Err('upstream_error', "le cerveau n'est pas encore branché sur cette version"); },
+  /* Cerveau sans clé API, pour le propriétaire seul : lance sa tâche Claude dans le cloud (abonnement Claude), qui lit la demande
+     dans le brouillon « [Jarvis] demande <id> » et répond par un brouillon. Réservé au compte CERVEAU_POUR : servir d'autres
+     personnes avec un abonnement Claude est interdit, eux passent par think (clé API). */
+  async brain(p, x) {
+    const e = x.env, u = await e.JV.get('u:' + x.sub, 'json');
+    if (!routineOk(e, u)) return { on: false };
+    const id = /^[a-z0-9]{6,24}$/.test(String(p && p.id || '')) ? String(p.id) : '';
+    const r = await fetch(e.CERVEAU_URL, { method: 'POST', headers: { 'content-type': 'application/json', 'authorization': 'Bearer ' + e.CERVEAU_JETON, 'anthropic-beta': 'experimental-cc-routine-2026-04-01', 'anthropic-version': '2023-06-01' },
+      body: JSON.stringify({ text: id ? 'DEMANDE ' + id : 'Une demande attend dans les brouillons Gmail.' }) });
+    return { on: true, code: r.status };
+  },
 
   async state_get(p, x) { return { s: await x.env.JV.get('g:' + x.sub, 'json') }; },
   async state_set(q, x) {

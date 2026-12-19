@@ -10,6 +10,7 @@ const env={GOOGLE_CLIENT_ID:'cid.apps.googleusercontent.com',GOOGLE_CLIENT_SECRE
 const b64u=o=>Buffer.from(JSON.stringify(o)).toString('base64url');
 const calls=[];
 globalThis.fetch=async(url,opt={})=>{url=String(url);calls.push([opt.method||'GET',url]);
+ if(url.includes('/v1/claude_code/routines/')){globalThis.lastFire={url,h:opt.headers,b:JSON.parse(opt.body)};return new Response('{}',{status:200})}
  if(url.startsWith('https://api.anthropic.com/v1/messages')){globalThis.lastClaude=JSON.parse(opt.body);return new Response(JSON.stringify({id:'msg_1',type:'message',role:'assistant',model:'claude-haiku-5-5',content:[{type:'text',text:JSON.stringify({text:'Demain 10h : rendez-vous.',actions:[{k:'reply',id:'t1',who:'Jean Dupont',texte:'Bonjour Jean,\n\nOK.\n\nSig',to:[],sj:'',titre:'',debut:'',fin:'',lieu:'',t:'',h:'',b:''}]})}],stop_reason:'end_turn',stop_sequence:null,usage:{input_tokens:10,output_tokens:10}}),{status:200,headers:{'Content-Type':'application/json','request-id':'r1'}})}
  const J=(o,s=200)=>new Response(JSON.stringify(o),{status:s,headers:{'Content-Type':'application/json'}});
  if(url.startsWith('https://oauth2.googleapis.com/token')){const p=new URLSearchParams(opt.body);
@@ -38,8 +39,15 @@ ok(!JSON.stringify([...kv.values()]).includes('RT1'),'refresh token not stored i
 const call=async(a,p)=>{const r=await W.fetch(new Request(u,{method:'POST',body:JSON.stringify({k,a,p})}),env);ok(r.headers.get('Access-Control-Allow-Origin')==='https://positivemannn.github.io','cors '+a);return r.json()};
 let j=await call('hello');ok(j.ok&&j.d.cfg.me==='test@example.com'&&j.d.cfg.sendReply===false,'hello');
 j=await call('cfg_set',{c:{prenom:'Test',tpl:'Bonjour ,\n\n\n\nSig',me:'pirate@x.com',sendReply:true}});ok(j.ok,'cfg_set');j=await call('hello');ok(j.d.cfg.prenom==='Test'&&j.d.cfg.me==='test@example.com'&&j.d.cfg.sendReply===false,'hello merges profile, keeps me/sendReply');
+j=await call('brain',{id:'abc123'});ok(j.ok&&j.d.on===false&&!globalThis.lastFire,'brain off without routine config');
+env.CERVEAU_URL='https://api.anthropic.com/v1/claude_code/routines/trig_X/fire';env.CERVEAU_JETON='tok';env.CERVEAU_POUR='autre@example.com';
+j=await call('brain',{id:'abc123'});ok(j.ok&&j.d.on===false&&!globalThis.lastFire,'brain refused for another account');
+j=await call('hello');ok(j.d.cfg.brain==='none','hello brain none for others');
+env.CERVEAU_POUR='TEST@example.com';j=await call('hello');ok(j.d.cfg.brain==='routine','hello brain routine for owner');
+j=await call('brain',{id:'abc123'});ok(j.ok&&j.d.on===true&&j.d.code===200&&globalThis.lastFire.b.text==='DEMANDE abc123'&&globalThis.lastFire.h.authorization==='Bearer tok','brain fires owner routine');
+j=await call('brain',{id:'../x'});ok(globalThis.lastFire.b.text.indexOf('../x')<0,'brain id sanitized');
 j=await call('think',{req:{id:'r1',q:'que dois-je faire demain'}});ok(j.ok===false&&/pas encore branché/.test(j.error),'think without key refused');
-env.ANTHROPIC_API_KEY='sk-test';
+env.ANTHROPIC_API_KEY='sk-test';j=await call('hello');ok(j.d.cfg.brain==='api','hello brain api when key');
 j=await call('think',{req:{id:'r1',q:'réponds à Jean',hidden:'Il est en train de répondre au fil Gmail id t1.',ctx:{card:'',tasks:['Boîte | Pitch'],b:['pb = Boîte']}}});
 ok(j.ok&&j.d.text.startsWith('Demain')&&j.d.actions.length===1&&j.d.actions[0].k==='reply'&&j.d.actions[0].id==='t1'&&!('lieu' in j.d.actions[0]),'think returns text and cleaned actions');
 ok(globalThis.lastClaude.model==='claude-haiku-5-5'&&!globalThis.lastClaude.tools&&/Sig/.test(globalThis.lastClaude.system)&&/fil_ouvert/.test(globalThis.lastClaude.messages[0].content)&&/Bonjour é|t1/.test(globalThis.lastClaude.messages[0].content),'claude request: haiku, no tools, signature, open thread');
