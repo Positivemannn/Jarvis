@@ -1,0 +1,30 @@
+# Met en ligne le serveur Jarvis (Cloudflare Worker « jarvis ») à chaque changement de serveur/dist/worker.js.
+# Seul secret : CLOUDFLARE_API_TOKEN (droit « Workers Scripts : Edit »), collé par Norman dans les secrets du dépôt.
+# Les réglages du Worker (clés, variables, base JV) restent dans Cloudflare : keep_bindings les garde tels quels.
+name: Mise en ligne du serveur
+on:
+  push:
+    branches: [claude/project-thread-th6upf, main]
+    paths: [serveur/dist/worker.js]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Envoi à Cloudflare
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: 94199625f4381b2f4c5828db6919be70
+        run: |
+          test -n "$CF_TOKEN" || { echo "Secret CLOUDFLARE_API_TOKEN absent"; exit 1; }
+          printf '%s' '{"main_module":"worker.js","keep_bindings":["secret_text","plain_text","kv_namespace"],"compatibility_date":"2026-12-18"}' > meta.json
+          code=$(curl -sS -o out.json -w '%{http_code}' -X PUT \
+            "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/workers/scripts/jarvis" \
+            -H "Authorization: Bearer $CF_TOKEN" \
+            -F "metadata=@meta.json;type=application/json" \
+            -F "worker.js=@serveur/dist/worker.js;filename=worker.js;type=application/javascript+module")
+          jq -c '{success, errors, bindings: [.result.bindings[]?.name]}' out.json
+          test "$code" = 200
