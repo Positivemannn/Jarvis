@@ -15,6 +15,7 @@
  * ============================================================ */
 
 import { think as brainThink } from './brain.js';
+import { wellKnown, register, authorize, finishAuthorize, token as oauthToken, mcp, corsMcp } from './mcp.js';
 
 const APP = 'https://positivemannn.github.io/Jarvis/';
 const ORIGIN = 'https://positivemannn.github.io';
@@ -83,6 +84,11 @@ async function callback(req, env) {
   await env.JV.put(uk, JSON.stringify({ rt, email: idt.email || '', since: (old && old.since) || Date.now() }));
   { const ek = 'e:' + idt.sub, ec = await env.JV.get(ek, 'json'); if (ec && ec.n >= 5) await env.JV.delete(ek); } /* 5 codes faux : une nouvelle connexion Google remet le code à choisir */
   await env.JV.put('t:' + idt.sub, await seal(env, JSON.stringify({ at: t.access_token, exp: Date.now() + (Number(t.expires_in) || 3000) * 1000 - 120000 })), { expirationTtl: 3600 });
+  const jm = cookie(req, 'jmcp');
+  if (/^[0-9a-f]{32}$/.test(jm)) { /* connexion lancée par l'ajout de Jarvis dans ChatGPT ou Claude */
+    const to = await finishAuthorize(env, jm, idt.sub);
+    if (to) { const hm = new Headers({ Location: to, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' }); hm.append('Set-Cookie', 'jst=; Path=/callback; Max-Age=0; HttpOnly; Secure; SameSite=Lax'); hm.append('Set-Cookie', 'jmcp=; Path=/callback; Max-Age=0; HttpOnly; Secure; SameSite=Lax'); return new Response(null, { status: 302, headers: hm }); }
+  }
   const token = rand(32);
   await env.JV.put('s:' + await sha(token), idt.sub, { expirationTtl: SESSION_DAYS * 86400 });
   const link = APP + '#c=' + btoa(base + '/api ' + token);
@@ -349,8 +355,15 @@ async function apiCall(req, env) {
 export default {
   async fetch(req, env) {
     const path = new URL(req.url).pathname;
-    if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
+    if (req.method === 'OPTIONS' && !/^\/(mcp|register|token)$/.test(path)) return new Response(null, { status: 204, headers: cors });
     if (path === '/api' && req.method === 'POST') return apiCall(req, env);
+    if (path.startsWith('/.well-known/')) { const r = wellKnown(path, new URL(req.url).origin); if (r) return r; }
+    if (path === '/mcp') return req.method === 'OPTIONS' ? corsMcp() : mcp(req, env, { ACTIONS, api, accessToken });
+    if (path === '/register' && req.method === 'POST') return register(req, env);
+    if (path === '/register' && req.method === 'OPTIONS') return corsMcp();
+    if (path === '/authorize') return authorize(req, env, login);
+    if (path === '/token' && req.method === 'POST') return oauthToken(req, env);
+    if (path === '/token' && req.method === 'OPTIONS') return corsMcp();
     if (path === '/login') return login(req, env);
     if (path === '/callback') return callback(req, env);
     if (path === '/') return html('Serveur Jarvis', '<p>Rien à voir ici : ouvre Jarvis.</p>');

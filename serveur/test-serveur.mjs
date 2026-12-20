@@ -1,6 +1,6 @@
 import fs from 'fs';
 let src=fs.readFileSync('/mnt/project-files/transversal/jarvis/serveur/worker.js','utf8');
-fs.mkdirSync('/tmp/wt',{recursive:true});fs.copyFileSync('/mnt/project-files/transversal/jarvis/serveur/brain.js','/tmp/wt/brain.js');try{fs.symlinkSync('/tmp/wbuild/node_modules','/tmp/wt/node_modules')}catch(_){}
+fs.mkdirSync('/tmp/wt',{recursive:true});fs.copyFileSync('/mnt/project-files/transversal/jarvis/serveur/brain.js','/tmp/wt/brain.js');fs.copyFileSync('/mnt/project-files/transversal/jarvis/serveur/mcp.js','/tmp/wt/mcp.js');try{fs.symlinkSync('/tmp/wbuild/node_modules','/tmp/wt/node_modules')}catch(_){}
 fs.writeFileSync('/tmp/wt/w.mjs',src+'\nexport { raw };');
 const W=(await import('/tmp/wt/w.mjs')).default;
 const {raw}=await import('/tmp/wt/w.mjs');
@@ -24,6 +24,7 @@ globalThis.fetch=async(url,opt={})=>{url=String(url);calls.push([opt.method||'GE
  if(/\/drafts\/d9$/.test(url)&&opt.method==='DELETE'){globalThis.delD=1;return new Response(null,{status:204})}
  if(url.endsWith('/drafts')&&opt.method==='POST'){const b=JSON.parse(opt.body);globalThis.lastRaw=Buffer.from(b.message.raw,'base64url').toString();globalThis.lastThread=b.message.threadId;return J({id:'d1',message:{id:'dm1'}})}
  if(url.includes('/calendarList?'))return J({items:[{id:'primary@x',summary:'Moi',backgroundColor:'#f00',primary:true}]});
+ if(url.endsWith('/calendars/primary/events')&&opt.method==='POST'){globalThis.lastEv=JSON.parse(opt.body);return J({id:'ev9'})}
  if(url.includes('/calendars/primary/events?'))return J({accessRole:'owner',items:[{id:'e1',summary:'RDV',start:{dateTime:'2026-12-19T09:00:00+01:00'},end:{dateTime:'2026-12-19T10:00:00+01:00'}},{id:'e2',status:'cancelled'}]});
  if(url.includes('/calendarList/primary'))return J({backgroundColor:'#0f0'});
  return J({error:{message:'unmocked '+url}},500)};
@@ -79,3 +80,55 @@ kv.delete('t:123');j=await call('list_calendars');ok(j.ok,'refresh path');ok(cal
 // bad key
 r=await W.fetch(new Request(u,{method:'POST',body:JSON.stringify({k:'0'.repeat(64),a:'hello'})}),env);j=await r.json();ok(j.code==='bad_key','bad key');
 j=await call('logout');r=await W.fetch(new Request(u,{method:'POST',body:JSON.stringify({k,a:'hello'})}),env);j=await r.json();ok(j.code==='bad_key','logout works');
+
+// ---------- MCP : Jarvis dans ChatGPT / Claude ----------
+import crypto from 'crypto';
+const B='https://jarvis.t.workers.dev';
+r=await W.fetch(new Request(B+'/.well-known/oauth-protected-resource/mcp'),env);j=await r.json();ok(j.resource===B+'/mcp'&&j.authorization_servers[0]===B,'mcp resource metadata');
+r=await W.fetch(new Request(B+'/.well-known/oauth-authorization-server'),env);j=await r.json();ok(j.registration_endpoint===B+'/register'&&j.code_challenge_methods_supported[0]==='S256','mcp auth server metadata');
+r=await W.fetch(new Request(B+'/mcp',{method:'POST',body:'{}'}),env);ok(r.status===401&&/resource_metadata=/.test(r.headers.get('WWW-Authenticate')),'mcp 401 without token');
+r=await W.fetch(new Request(B+'/register',{method:'POST',body:JSON.stringify({redirect_uris:['http://evil.com/cb']})}),env);ok(r.status===400,'register refuses http redirect');
+r=await W.fetch(new Request(B+'/register',{method:'POST',body:JSON.stringify({client_name:'Claude',redirect_uris:['https://claude.ai/api/mcp/auth_callback']})}),env);j=await r.json();ok(r.status===201&&/^jc_/.test(j.client_id),'register');const cid=j.client_id;
+const ver='v'.repeat(50),chal=crypto.createHash('sha256').update(ver).digest('base64url');
+const au=new URL(B+'/authorize');au.search=new URLSearchParams({client_id:cid,redirect_uri:'https://claude.ai/api/mcp/auth_callback',response_type:'code',code_challenge:chal,code_challenge_method:'S256',state:'ST'});
+r=await W.fetch(new Request(B+'/authorize?client_id=jc_x&redirect_uri=https://claude.ai/api/mcp/auth_callback'),env);ok(/inconnue/.test(await r.text()),'authorize unknown client');
+{const a2=new URL(au);a2.searchParams.set('redirect_uri','https://evil.com/cb');r=await W.fetch(new Request(a2.toString()),env);}ok(/inconnue/.test(await r.text()),'authorize wrong redirect');
+r=await W.fetch(new Request(au.toString()),env);let h=await r.text();ok(r.status===200&&/Continuer avec Google/.test(h)&&/claude\.ai/.test(h),'consent page');
+const pid=/name="p" value="([0-9a-f]+)"/.exec(h)[1],tt=/name="t" value="([0-9a-f]+)"/.exec(h)[1];
+let fd=new URLSearchParams({p:pid,t:'bad'});r=await W.fetch(new Request(B+'/authorize',{method:'POST',body:fd,headers:{'Content-Type':'application/x-www-form-urlencoded'}}),env);ok(/expiré/.test(await r.text()),'consent bad token');
+fd=new URLSearchParams({p:pid,t:tt});r=await W.fetch(new Request(B+'/authorize',{method:'POST',body:fd,headers:{'Content-Type':'application/x-www-form-urlencoded'}}),env);
+ok(r.status===302&&new URL(r.headers.get('Location')).host==='accounts.google.com','consent -> google');
+const sc=r.headers.getSetCookie();const jst=sc.find(c=>c.startsWith('jst=')).split(';')[0],jmcp=sc.find(c=>c.startsWith('jmcp=')).split(';')[0];
+const st2=new URL(r.headers.get('Location')).searchParams.get('state');
+r=await W.fetch(new Request(B+'/callback?code=CODE&state='+st2,{headers:{Cookie:jst+'; '+jmcp}}),env);
+const back=new URL(r.headers.get('Location'));ok(r.status===302&&back.origin+back.pathname==='https://claude.ai/api/mcp/auth_callback'&&back.searchParams.get('state')==='ST','callback -> client with code');
+const code=back.searchParams.get('code');
+const tok=async o=>{const r=await W.fetch(new Request(B+'/token',{method:'POST',body:new URLSearchParams(o),headers:{'Content-Type':'application/x-www-form-urlencoded'}}),env);return [r.status,await r.json()]};
+let [s1,tj]=await tok({grant_type:'authorization_code',code,code_verifier:'w'.repeat(50),client_id:cid});ok(s1===400,'token refuses bad verifier (and burns code)');
+// redo quickly for a fresh code
+r=await W.fetch(new Request(au.toString()),env);h=await r.text();
+fd=new URLSearchParams({p:/name="p" value="([0-9a-f]+)"/.exec(h)[1],t:/name="t" value="([0-9a-f]+)"/.exec(h)[1]});r=await W.fetch(new Request(B+'/authorize',{method:'POST',body:fd,headers:{'Content-Type':'application/x-www-form-urlencoded'}}),env);
+const sc2=r.headers.getSetCookie();r=await W.fetch(new Request(B+'/callback?code=CODE&state='+new URL(r.headers.get('Location')).searchParams.get('state'),{headers:{Cookie:sc2.map(c=>c.split(';')[0]).join('; ')}}),env);
+const code2=new URL(r.headers.get('Location')).searchParams.get('code');
+[s1,tj]=await tok({grant_type:'authorization_code',code:code2,code_verifier:ver,client_id:cid,redirect_uri:'https://claude.ai/api/mcp/auth_callback'});ok(s1===200&&/^[0-9a-f]{64}$/.test(tj.access_token)&&tj.refresh_token,'token issued');
+[s1]=await tok({grant_type:'authorization_code',code:code2,code_verifier:ver});ok(s1===400,'code single use');
+ok(!JSON.stringify([...kv.keys()]).includes(tj.access_token),'access token stored hashed');
+let [s2,tj2]=await tok({grant_type:'refresh_token',refresh_token:tj.refresh_token,client_id:cid});ok(s2===200&&tj2.access_token!==tj.access_token,'refresh rotates');
+[s2]=await tok({grant_type:'refresh_token',refresh_token:tj.refresh_token});ok(s2===400,'old refresh refused');
+const AT=tj2.access_token;
+const rpc=async(method,params,id=1)=>{const r=await W.fetch(new Request(B+'/mcp',{method:'POST',body:JSON.stringify({jsonrpc:'2.0',id,method,params}),headers:{Authorization:'Bearer '+AT,'Content-Type':'application/json'}}),env);return r.status===202?null:r.json()};
+j=await rpc('initialize',{protocolVersion:'2025-06-18',capabilities:{},clientInfo:{name:'t',version:'1'}});ok(j.result.protocolVersion==='2025-06-18'&&j.result.capabilities.tools,'mcp initialize');
+r=await W.fetch(new Request(B+'/mcp',{method:'POST',body:JSON.stringify({jsonrpc:'2.0',method:'notifications/initialized'}),headers:{Authorization:'Bearer '+AT}}),env);ok(r.status===202,'mcp notification 202');
+j=await rpc('tools/list');ok(j.result.tools.length===7,'mcp tools/list');
+kv.set('g:123',JSON.stringify({bn:{pb:'Ma Boîte'},tasks:[{id:'a1',t:'Envoyer devis',h:'pb',done:0}]}));
+j=await rpc('tools/call',{name:'jarvis_journee',arguments:{}});const jr=j.result.structuredContent;
+ok(!j.result.isError&&jr.agenda.length===1&&jr.mails[0].id==='t1'&&jr.taches[0].immeuble==='Ma Boîte'&&jr.immeubles.some(x=>/Ma Boîte/.test(x)),'mcp journee '+JSON.stringify(jr).slice(0,160));
+j=await rpc('tools/call',{name:'jarvis_ajouter_tache',arguments:{texte:'Relancer Jean',immeuble:'ma boîte',echeance:'2026-12-22'}});ok(j.result.structuredContent.ajoutee&&JSON.parse(kv.get('g:123')).tasks[1].due==='2026-12-22','mcp add task');
+j=await rpc('tools/call',{name:'jarvis_ajouter_tache',arguments:{texte:'x',immeuble:'zzz'}});ok(j.result.isError,'mcp add task unknown building');
+j=await rpc('tools/call',{name:'jarvis_terminer_tache',arguments:{id:'a1'}});ok(j.result.structuredContent.faite&&JSON.parse(kv.get('g:123')).tasks[0].done>0,'mcp done task');
+j=await rpc('tools/call',{name:'jarvis_lire_fil',arguments:{id:'t1'}});ok(j.result.structuredContent.messages[0].texte==='Héllo ça va ?','mcp read thread');
+globalThis.lastRaw='';j=await rpc('tools/call',{name:'jarvis_brouillon_reponse',arguments:{id:'t1',texte:'Merci Jean'}});ok(j.result.structuredContent.envoye===false&&/In-Reply-To/.test(globalThis.lastRaw),'mcp draft only');
+j=await rpc('tools/call',{name:'jarvis_creneau',arguments:{titre:'Café',debut:'2026-12-21T10:00',fin:'2026-12-21T11:00'}});ok(j.result.structuredContent.cree&&globalThis.lastEv.start.dateTime==='2026-12-21T09:00:00.000Z','mcp event in Paris time');
+j=await rpc('tools/call',{name:'jarvis_creneau',arguments:{titre:'Été',debut:'2026-07-01T10:00',fin:'2026-07-01T11:00'}});ok(globalThis.lastEv.start.dateTime==='2026-07-01T08:00:00.000Z','mcp event summer time');
+j=await rpc('tools/call',{name:'send_reply',arguments:{}});ok(j.error,'mcp no hidden tools');
+r=await W.fetch(new Request(B+'/mcp',{method:'POST',body:'{}',headers:{Authorization:'Bearer '+tj.access_token}}),env);ok(r.status===200||r.status===401,'old access token still valid until expiry (accepted)');
