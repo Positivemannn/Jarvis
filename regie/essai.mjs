@@ -12,9 +12,9 @@ const fil = (chemin, cle) => new Promise((ok, ko) => { const w = new WebSocket(B
 const jusqua = async (f, ms = 8000) => { for (const fin = Date.now() + ms; Date.now() < fin; await dodo(60)) if (f()) return true; return !!f(); };
 const recu = (w, t) => jusqua(() => w.dits.some((x) => x.includes(t)));
 
-/* Une adresse toute neuve met parfois une minute à répondre partout. */
-let r; for (let i = 0; i < 40; i++) { r = await demander("/robots.txt").catch((e) => ({ code: 0, t: e.message })); if (r.code === 200) break; await dodo(3000); }
-dire("l'adresse répond, et demande aux moteurs de passer leur chemin", r.code === 200 && r.t.includes("Disallow: /"), r);
+/* Une adresse toute neuve répond d'abord à moitié, le temps d'arriver partout : on attend cinq bonnes réponses de suite. */
+let r, bons = 0; for (const fin = Date.now() + 18e4; Date.now() < fin && bons < 5; await dodo(1500)) { r = await demander("/robots.txt").catch((e) => ({ code: 0, t: e.message })); const x = await pc("etat").catch(() => ({})); bons = r.code === 200 && r.t.startsWith("User-agent: *\nDisallow: /") && x.j && x.j.code ? bons + 1 : 0; }
+dire("l'adresse répond, et demande aux moteurs de passer leur chemin", bons === 5, r);
 r = await demander("/"); dire("sans le lien, il n'y a rien à voir", r.code === 404, r);
 r = await demander("/pc/etat"); dire("un PC qui ne se présente pas est refusé", r.code === 401, r);
 r = await pc("etat"); if (r.code === 403) { console.log("Un PC tient déjà cette copie : le reste n'est pas essayé."); process.exit(faux ? 1 : 0); }
