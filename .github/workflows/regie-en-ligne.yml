@@ -1,0 +1,44 @@
+# Met en ligne la copie chiffrée de la Régie (Cloudflare Worker « regie ») à chaque changement du dossier regie/.
+# Même secret que Jarvis. Ce programme ne connaît aucune clé et ne sait pas lire ce qu'il garde.
+name: Mise en ligne de la Régie
+on:
+  push:
+    branches: [claude/project-thread-3htukf, main]
+    paths: ["regie/**", ".github/workflows/regie-en-ligne.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency: regie-en-ligne
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Envoi à Cloudflare
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: 94199625f4381b2f4c5828db6919be70
+        run: |
+          set -euo pipefail
+          test -n "$CF_TOKEN" || { echo "Secret CLOUDFLARE_API_TOKEN absent"; exit 1; }
+          api="https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/workers"
+          auth="Authorization: Bearer $CF_TOKEN"
+          curl -sS -o avant.json -H "$auth" "$api/services/regie"
+          tag=$(jq -r '.result.default_environment.script.migration_tag // empty' avant.json)
+          echo "stockage déjà en place : ${tag:-non}"
+          jq -n --arg tag "$tag" '{main_module: "worker.js", compatibility_date: "2026-12-01", bindings: [{type: "durable_object_namespace", name: "ESPACE", class_name: "Espace"}]}
+            + (if $tag == "" then {migrations: {new_tag: "v1", steps: [{new_sqlite_classes: ["Espace"]}]}} else {} end)' > meta.json
+          code=$(curl -sS -o out.json -w '%{http_code}' -X PUT "$api/scripts/regie" -H "$auth" \
+            -F "metadata=@meta.json;type=application/json" \
+            -F "worker.js=@regie/worker.js;filename=worker.js;type=application/javascript+module")
+          jq -c '{success, errors}' out.json
+          test "$code" = 200
+          code=$(curl -sS -o sous.json -w '%{http_code}' -X POST "$api/scripts/regie/subdomain" -H "$auth" -H 'content-type: application/json' -d '{"enabled":true,"previews_enabled":false}')
+          jq -c '{success, errors}' sous.json
+          test "$code" = 200
+      - name: Aller-retour complet, sur la vraie adresse
+        run: node regie/essai.mjs https://regie.jarvis-ville.workers.dev
