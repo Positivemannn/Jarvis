@@ -11,7 +11,7 @@ const refus = (code, dit, etat) => json({ code, dit }, etat);
 const csp = (hote) => `default-src 'none'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' wss://${hote} https://fonts.googleapis.com https://fonts.gstatic.com; worker-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`;
 const empreinte = async (t) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(t)))].map((x) => x.toString(16).padStart(2, "0")).join("");
 const porteur = (q) => (q.headers.get("authorization") || "").replace(/^Bearer /, "") || (q.headers.get("sec-websocket-protocol") || "").split(/, */)[1] || "";
-const COUPE = `<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Régie</title><body style="font:18px/1.6 system-ui;max-width:32em;margin:18vh auto;padding:0 20px"><h1>Ce téléphone a été coupé</h1><p>La copie en ligne n'existe plus. Pour en refaire une : sur ton PC, « Réglages », « Ton téléphone ».</p>`;
+const COUPE = `<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Régie</title><body style="font:18px/1.6 system-ui;max-width:32em;margin:18vh auto;padding:0 20px"><h1>Ce téléphone a été coupé</h1><p>La copie en ligne n'existe plus. Pour en refaire une : sur ton PC, «&nbsp;Réglages&nbsp;», «&nbsp;Ton&nbsp;téléphone&nbsp;».</p>`;
 
 export default {
   async fetch(q, env) {
