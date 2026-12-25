@@ -39,6 +39,7 @@ try {
   r = await pc("cases", { cases: [["d3", "e4", "neuf"], ["d1", "", null]], faits: ["essai-00001"] }); dire("il le range, le téléphone le sait", r.code === 200 && (await recu(T, "essai-00001")), T.dits);
   r = await tel("cases?depuis=3"); dire("seul ce qui a changé repart", r.j.cases.length === 2 && !r.j.attente.length && r.j.cases[1][1] === null, r);
   P.close(); dire("le PC s'en va, le téléphone le sait", await jusqua(() => T.dits.at(-1).includes('"pc":false')), T.dits);
+  r = await tel("cases?depuis=0"); dire("et depuis quand", !r.j.pc && Math.abs(Date.now() - r.j.pcVu) < 6e4, r.j.pcVu);
   await pc("couper", {}); dire("coupé depuis le PC, le téléphone l'apprend", await recu(T, "fermé 4001"), T.dits);
   r = await tel("cases?depuis=0"); const page = await demander("/" + LIEN + "/"); dire("et il ne reste rien", r.code === 410 && page.code === 410 && !page.t.includes("Voilà"), [r.code, page.code]);
 } finally { await pc("couper", { place: true }).catch(() => {}); }

@@ -61,7 +61,7 @@ export class Espace extends DurableObject {
     if (geste === "couper" && q.method === "POST") { const { place } = await q.json(); this.ctx.storage.transactionSync(() => { this.vider(); if (place) this.noter("pc", ""); }); return json({}); }
     if (!this.lire("lien")) return refus("coupe", "Aucun téléphone n'est relié", 410);
     if (geste === "etat") return json({ lien: this.lire("lien"), rang: this.rang(), version: this.lire("version"), vu: Number(this.lire("vu")) || 0, attente: this.compter("boite"), cases: this.compter("cases"), taille: this.sql.databaseSize });
-    if (geste === "cases" && q.method === "GET") return json({ cases: [...this.sql.exec("SELECT nom, e FROM cases WHERE c IS NOT NULL")].map((x) => [x.nom, x.e]) });
+    if (geste === "cases" && q.method === "GET") return json({ cases: [...this.sql.exec("SELECT nom, e, le FROM cases WHERE c IS NOT NULL")].map((x) => [x.nom, x.e, x.le]) });
     if (geste === "cases" && q.method === "POST") {
       const { cases = [], faits = [] } = await q.json(); let n = this.rang(); const le = Date.now();
       this.ctx.storage.transactionSync(() => {
@@ -93,7 +93,7 @@ export class Espace extends DurableObject {
     const lien = this.lire("lien");
     if (lien) this.noter("coupes", JSON.stringify([lien, ...this.coupes()].slice(0, 20)));
     this.sql.exec("DELETE FROM cases"); this.sql.exec("DELETE FROM boite"); this.sql.exec("DELETE FROM fichiers");
-    for (const k of ["lien", "tel", "version", "vu", "socle"]) this.noter(k, "");
+    for (const k of ["lien", "tel", "version", "vu", "pcvu", "socle"]) this.noter(k, "");
     for (const f of this.ctx.getWebSockets()) try { f.close(4001, "coupe"); } catch { /* déjà parti */ }
   }
 
@@ -106,7 +106,7 @@ export class Espace extends DurableObject {
     if (!jeton || (await empreinte(jeton)) !== this.lire("tel")) return refus("inconnu", "Ce téléphone n'est pas relié", 401);
     const le = Date.now();
     if (le - (Number(this.lire("vu")) || 0) > 3e5) this.noter("vu", le);
-    if (reste[1] === "cases" && q.method === "GET") return json(this.depuis(Number(u.searchParams.get("depuis")) || 0));
+    if (reste[1] === "cases" && q.method === "GET") return json(this.depuis(Number(u.searchParams.get("depuis")) || 0, u.searchParams.has("suite")));
     if (reste[1] === "boite" && q.method === "POST") {
       const { id, c } = await q.json();
       if (!/^[\w-]{8,60}$/.test(id) || typeof c !== "string" || c.length > 1.5e6) return refus("invalide", "Envoi refusé", 400);
@@ -118,14 +118,15 @@ export class Espace extends DurableObject {
     if (reste[1] === "fil") return this.brancher(q, "tel");
     return refus("inconnu", "Rien ici", 404);
   }
-  /** Tout ce qui a changé après un rang. Une case partie arrive vide. « neuf » : le téléphone remplace sa copie au lieu de la compléter. */
-  depuis(d) {
-    const neuf = !d || d < (Number(this.lire("socle")) || 0) || d > this.rang(), cases = []; let n = neuf ? 0 : d, poids = 0, suite = false;
+  /** Tout ce qui a changé après un rang. Une case partie arrive vide. « neuf » : le téléphone remplace sa copie au lieu de la compléter.
+      « suite » : il est en train de tout reprendre, les cases parties depuis longtemps ne le concernent pas. */
+  depuis(d, suivant) {
+    const neuf = !d || d > this.rang() || (!suivant && d < (Number(this.lire("socle")) || 0)), cases = []; let n = neuf ? 0 : d, poids = 0, suite = false;
     for (const x of this.sql.exec("SELECT nom, n, c FROM cases WHERE n > ? " + (neuf ? "AND c IS NOT NULL " : "") + "ORDER BY n", n)) {
       if (cases.length && poids + (x.c || "").length > PAGE) { suite = true; break; }
       cases.push([x.nom, x.c]); poids += (x.c || "").length + 60; n = x.n;
     }
-    return { rang: suite ? n : this.rang(), neuf, cases, suite, attente: [...this.sql.exec("SELECT id FROM boite ORDER BY n")].map((x) => x.id), pc: !!this.lePC(), version: this.lire("version") };
+    return { rang: suite ? n : this.rang(), neuf, cases, suite, attente: [...this.sql.exec("SELECT id FROM boite ORDER BY n")].map((x) => x.id), ...this.lui(), version: this.lire("version") };
   }
   fichier(u, lien, chemin) {
     if (!u.pathname.startsWith("/" + lien + "/")) return new Response(null, { status: 301, headers: { location: "/" + lien + "/" } });
@@ -143,24 +144,28 @@ export class Espace extends DurableObject {
     const [client, ici] = Object.values(new WebSocketPair()), id = crypto.randomUUID().slice(0, 8);
     if (role === "pc") for (const f of this.ctx.getWebSockets("pc")) try { f.close(4000, "remplace"); } catch { /* déjà parti */ }
     this.ctx.acceptWebSocket(ici, [role, id]); ici.serializeAttachment({ role, id, le: Date.now() });
-    if (role === "tel") ici.send(JSON.stringify({ pc: !!this.lePC(), n: this.rang(), version: this.lire("version") }));
+    if (role === "tel") ici.send(JSON.stringify({ ...this.lui(), n: this.rang(), version: this.lire("version") }));
     else { this.crier("tel", { pc: true }); ici.send(JSON.stringify({ boite: this.compter("boite") })); }
     return new Response(null, { status: 101, webSocket: client, headers: { "sec-websocket-protocol": "regie" } });
   }
   /** Le PC est là s'il a donné signe de vie il y a peu : éteint d'un coup, il ne dit pas au revoir. */
-  lePC(sauf) {
-    const vie = (f) => Math.max((f.deserializeAttachment() || {}).le || 0, Number(this.ctx.getWebSocketAutoResponseTimestamp(f)) || 0);
-    return this.ctx.getWebSockets("pc").filter((f) => f !== sauf && f.readyState === 1 && Date.now() - vie(f) < 7e4).sort((x, y) => vie(y) - vie(x))[0];
-  }
+  lePC(sauf) { return this.ctx.getWebSockets("pc").filter((f) => f !== sauf && f.readyState === 1 && Date.now() - this.vie(f) < 7e4).sort((x, y) => this.vie(y) - this.vie(x))[0]; }
+  vie(f) { return Math.max((f.deserializeAttachment() || {}).le || 0, Number(this.ctx.getWebSocketAutoResponseTimestamp(f)) || 0); }
+  /** Est-il là, et sinon depuis quand se tait-il ? */
+  lui(sauf) { const pc = !!this.lePC(sauf); return pc ? { pc } : { pc, pcVu: Math.max(Number(this.lire("pcvu")) || 0, ...this.ctx.getWebSockets("pc").map((f) => this.vie(f))) }; }
   crier(role, o) { const t = JSON.stringify(o); for (const f of this.ctx.getWebSockets(role)) try { f.send(t); } catch { /* il est parti */ } }
   webSocketMessage(f, t) {
     if (typeof t !== "string" || t === "ping") return;
     const { role, id } = f.deserializeAttachment() || {}; let o; try { o = JSON.parse(t); } catch { return; }
     if (typeof o.c !== "string") return;
-    if (role === "tel") { const p = this.lePC(); if (p) p.send(JSON.stringify({ de: id, c: o.c })); else f.send(JSON.stringify({ pc: false })); }
+    if (role === "tel") { const p = this.lePC(); if (p) p.send(JSON.stringify({ de: id, c: o.c })); else f.send(JSON.stringify(this.lui())); }
     else if (role === "pc" && typeof o.a === "string") for (const x of this.ctx.getWebSockets(o.a === "*" ? "tel" : o.a)) if ((x.deserializeAttachment() || {}).role === "tel") try { x.send(JSON.stringify({ c: o.c })); } catch { /* il est parti */ }
   }
   webSocketClose(f, code) { try { f.close(code === 1005 || code === 1006 ? 1000 : code); } catch { /* déjà fermé */ } this.partir(f); }
   webSocketError(f) { this.partir(f); }
-  partir(f) { if ((f.deserializeAttachment() || {}).role === "pc" && !this.lePC(f)) this.crier("tel", { pc: false }); }
+  partir(f) {
+    if ((f.deserializeAttachment() || {}).role !== "pc") return;
+    if (this.lire("lien") && this.vie(f) > (Number(this.lire("pcvu")) || 0)) this.noter("pcvu", this.vie(f));
+    if (!this.lePC(f)) this.crier("tel", this.lui(f));
+  }
 }
