@@ -1,5 +1,6 @@
 /* L'aller-retour complet d'une copie en ligne : node enligne/essai.mjs https://…
    Avec des clés tirées au hasard et des cases vides de sens. Il prend la place, puis la rend. Si un PC la tient déjà, il s'arrête sans rien toucher. */
+import { Buffer } from "node:buffer";
 import crypto from "node:crypto";
 import zlib from "node:zlib";
 
@@ -13,7 +14,7 @@ const jusqua = async (f, ms = 8000) => { for (const fin = Date.now() + ms; Date.
 const recu = (w, t) => jusqua(() => w.dits.some((x) => x.includes(t)));
 
 /* Une adresse toute neuve répond d'abord à moitié, le temps d'arriver partout : on attend cinq bonnes réponses de suite. */
-let r, bons = 0; for (const fin = Date.now() + 18e4; Date.now() < fin && bons < 5; await dodo(1500)) { r = await demander("/robots.txt").catch((e) => ({ code: 0, t: e.message })); const x = await pc("etat").catch(() => ({})); bons = r.code === 200 && r.t.startsWith("User-agent: *\nDisallow: /") && x.j && x.j.code ? bons + 1 : 0; }
+let r, bons = 0; for (const fin = Date.now() + 18e4; Date.now() < fin && bons < 5; await dodo(1500)) { r = await demander("/robots.txt").catch((e) => ({ code: 0, t: e.message })); const x = await pc("etat").catch(() => ({})); bons = r.code === 200 && r.t.startsWith("User-agent: *\nAllow: /i/\nDisallow: /") && x.j && x.j.code ? bons + 1 : 0; }
 dire("l'adresse répond, et demande aux moteurs de passer leur chemin", bons === 5, r);
 r = await demander("/"); dire("sans le lien, il n'y a rien à voir", r.code === 404, r);
 r = await demander("/pc/etat"); dire("un PC qui ne se présente pas est refusé", r.code === 401, r);
@@ -21,6 +22,7 @@ r = await demander("/pc/etat"); dire("un PC qui ne se présente pas est refusé"
 const ESPACE = crypto.randomBytes(13).toString("hex"), chez = (preuve) => demander("/c/" + ESPACE + "/_/ouvrir", null, { preuve });
 r = await demander("/c/" + ESPACE + "/"); dire("la porte d'un espace client s'affiche, avec ses protections", r.code === 200 && r.t.includes("<h1>Votre espace</h1>") && /default-src 'none'; script-src 'nonce-[0-9a-f]{32}'/.test(r.h.get("content-security-policy")) && /no-store/.test(r.h.get("cache-control")) && /noindex/.test(r.h.get("x-robots-tag")), { t: r.t, h: Object.fromEntries(r.h) });
 r = await chez(hasard(32)); dire("un espace qui n'existe pas ne s'ouvre pas", r.code === 404 && r.j.code === "absent", r);
+r = await demander("/i/" + crypto.randomBytes(16).toString("hex") + ".jpg"); dire("une image que personne n'a prêtée ne se trouve pas", r.code === 404, r);
 r = await pc("etat"); if (r.code === 403) { console.log("Un PC tient déjà cette copie : le reste n'est pas essayé."); process.exit(faux ? 1 : 0); }
 dire("rien n'est relié", r.code === 410, r);
 r = await pc("ouvrir", { lien: LIEN, tel: sha(JETON) }); dire("le PC ouvre la copie", r.code === 200, r);
@@ -52,6 +54,12 @@ try {
   const juste = hasard(32); r = await pc("client", { id: ESPACE, preuve: sha(juste), c: "fermé", neuf: true }); dire("le PC pose un espace client", r.code === 200 && r.j.clients.length === 1, r);
   r = await chez(hasard(32)); dire("un code faux n'ouvre rien", r.code === 403 && r.j.reste === 4, r); r = await chez(juste); dire("le bon l'ouvre", r.code === 200 && r.j.c === "fermé", r); r = await tel("clients"); dire("le téléphone le voit ouvert", r.code === 200 && r.j.clients.length === 1 && r.j.clients[0].vues === 1, r);
   await pc("client", { id: ESPACE, c: "" }); r = await chez(juste); dire("coupé, il ne s'ouvre plus", r.code === 410 && r.j.code === "ferme", r);
+  /* Une image prêtée à un réseau : tout le monde peut la lire, le temps qu'il vienne la chercher. */
+  const JPEG = Buffer.from("ffd8ffe000104a46494600ffd9", "hex"), pretee = async (nom) => { const x = await fetch(BASE + "/i/" + nom + ".jpg"); return { code: x.status, type: x.headers.get("content-type"), octets: Buffer.from(await x.arrayBuffer()) }; };
+  r = await pc("image", { c: Buffer.from("<html>").toString("base64") }); dire("seule une image se prête", r.code === 400 && r.j.code === "invalide", r);
+  r = await pc("image", { c: JPEG.toString("base64") }); const nom = r.j.nom; dire("le PC prête une image", r.code === 200 && /^[0-9a-f]{32}$/.test(nom), r);
+  r = await pretee(nom); dire("elle se lit telle quelle", r.code === 200 && r.type === "image/jpeg" && r.octets.equals(JPEG), r);
+  await pc("image", { rendre: nom }); r = await pretee(nom); dire("reprise, elle ne se lit plus", r.code === 404, r);
   P.close(); dire("le PC s'en va, le téléphone le sait", await jusqua(() => T.dits.at(-1).includes('"pc":false')), T.dits);
   r = await tel("cases?depuis=0"); dire("et depuis quand", !r.j.pc && Math.abs(Date.now() - r.j.pcVu) < 6e4, r.j.pcVu);
   await pc("couper", {}); dire("coupé depuis le PC, le téléphone l'apprend", await recu(T, "fermé 4001"), T.dits);

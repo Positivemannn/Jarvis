@@ -2,10 +2,12 @@
    La clé n'arrive jamais ici : ce programme garde, rend et fait passer, sans pouvoir rien lire.
    Un seul PC en est propriétaire (le premier qui se présente), un seul lien ouvre la page.
    Il tient aussi les espaces que la personne ouvre à ses clients, chacun derrière son lien et son code (clients.js, porte.js).
-   Il lit aussi Matomo et Google pour eux, le temps d'une question, si la personne lui en a donné l'accès (acces.js). */
+   Il lit aussi Matomo et Google pour eux, le temps d'une question, si la personne lui en a donné l'accès (acces.js).
+   Il prête une image à Instagram, le temps d'un post (images.js). */
 import { DurableObject } from "cloudflare:workers";
 import { tenirAcces } from "./acces.js";
 import { lienClient, tenirClients } from "./clients.js";
+import { nomImage, tenirImages, UNE_HEURE } from "./images.js";
 import { cspPorte, porte } from "./porte.js";
 import { permis } from "../pc/page/garde.js";
 
@@ -14,7 +16,7 @@ const JOUR = 864e5, GARDE = 40 * JOUR; // un téléphone resté fermé plus long
 const texte = (t, code = 200, type = "text/plain") => new Response(t, { status: code, headers: { "content-type": type + "; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff", "referrer-policy": "no-referrer", "x-robots-tag": "noindex, nofollow", "strict-transport-security": "max-age=31536000" } });
 const json = (o, code = 200) => texte(JSON.stringify(o), code, "application/json");
 const refus = (code, dit, etat) => json({ code, dit }, etat);
-const csp = (hote) => `default-src 'none'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' wss://${hote} https://fonts.googleapis.com https://fonts.gstatic.com; worker-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`;
+const csp = (hote) => `default-src 'none'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' wss://${hote} https://fonts.googleapis.com https://fonts.gstatic.com https://upload.wikimedia.org https://thumb.wikimedia.org; worker-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`;
 const empreinte = async (t) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(t)))].map((x) => x.toString(16).padStart(2, "0")).join("");
 const porteur = (q) => (q.headers.get("authorization") || "").replace(/^Bearer /, "") || (q.headers.get("sec-websocket-protocol") || "").split(/, */)[1] || "";
 const COUPE = `<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Régie</title><body style="font:18px/1.6 system-ui;max-width:32em;margin:18vh auto;padding:0 20px"><h1>Ce téléphone a été coupé</h1><p>La copie en ligne n'existe plus. Pour en refaire une : sur ton PC, «&nbsp;Réglages&nbsp;», «&nbsp;Ton&nbsp;téléphone&nbsp;».</p>`;
@@ -47,8 +49,8 @@ export default {
   async fetch(q, env) {
     const u = new URL(q.url), [, a] = u.pathname.split("/");
     if (u.protocol === "http:" && !/^(127\.0\.0\.1|localhost)$/.test(u.hostname)) return Response.redirect("https://" + u.host + u.pathname, 301);
-    if (u.pathname === "/robots.txt") return texte("User-agent: *\nDisallow: /\n");
-    if (a !== "c" && a !== "pc" && !LIEN.test(a)) return texte("Rien ici.", 404);
+    if (u.pathname === "/robots.txt") return texte("User-agent: *\nAllow: /i/\nDisallow: /\n"); // une image prêtée doit pouvoir être lue par le réseau qui la publie
+    if (a !== "c" && a !== "pc" && !LIEN.test(a) && !(nomImage(u.pathname) && /^(GET|HEAD)$/.test(q.method))) return texte("Rien ici.", 404);
     const ip = dOu(q); if (insiste(ip)) return json({ code: "pause", dit: "Trop de demandes refusées : attends une minute", dans: 1 }, 429);
     const r = await (a === "c" ? client(q, u, env) : copie(env).fetch(q));
     if (ip && [400, 401, 403, 404, 410, 413, 429].includes(r.status)) refuse(ip); // 424 n'en est pas un : c'est Matomo ou Google qui dit non
@@ -65,7 +67,7 @@ export class Espace extends DurableObject {
       CREATE INDEX IF NOT EXISTS cases_n ON cases (n);
       CREATE TABLE IF NOT EXISTS boite (n INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, le INTEGER NOT NULL, c TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS fichiers (version TEXT NOT NULL, chemin TEXT NOT NULL, type TEXT NOT NULL, c BLOB NOT NULL, PRIMARY KEY (version, chemin));`);
-    this.acces = tenirAcces(this.sql); this.clients = tenirClients(this.sql);
+    this.acces = tenirAcces(this.sql); this.clients = tenirClients(this.sql); this.images = tenirImages(this.sql);
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong")); // tenir le fil ne réveille personne
   }
   lire(nom) { const [x] = this.sql.exec("SELECT valeur FROM reperes WHERE nom = ?", nom); return x ? x.valeur : ""; }
@@ -76,7 +78,7 @@ export class Espace extends DurableObject {
 
   async fetch(q) {
     const u = new URL(q.url), [, a, ...reste] = u.pathname.split("/");
-    try { return a === "pc" ? await this.pc(q, reste.join("/")) : a === "c" ? await this.client(q, reste[0]) : await this.tel(q, u, a, reste); }
+    try { return a === "pc" ? await this.pc(q, reste.join("/")) : a === "c" ? await this.client(q, reste[0]) : a === "i" ? this.image(u) : await this.tel(q, u, a, reste); }
     catch (e) { console.error(e.message); return refus("panne", "La copie en ligne n'a pas répondu", 500); }
   }
 
@@ -87,6 +89,10 @@ export class Espace extends DurableObject {
     if (maitre && maitre !== qui) return refus("prise", "Un autre PC tient déjà cette copie en ligne", 403);
     if (geste === "clients") return json({ clients: maitre ? this.clients.liste() : [] });
     if (geste === "client" && q.method === "POST") { const o = await q.json(); if (!maitre) this.noter("pc", qui); return this.espace(o); } // sans téléphone, le premier espace prend la place
+    if (geste === "image" && q.method === "POST") {
+      const { c, rendre } = await q.json(); if (!maitre) this.noter("pc", qui);
+      try { if (rendre) return json(this.images.rendre(rendre)); const r = this.images.preter(c); await this.ctx.storage.setAlarm(Date.now() + UNE_HEURE + 1000); return json(r); } catch (e) { if (!e.code) throw e; return refus(e.code, e.message, 400); }
+    }
     if (geste === "ouvrir" && q.method === "POST") {
       const { lien, tel } = await q.json();
       if (!LIEN.test(lien) || !/^[0-9a-f]{64}$/.test(tel)) return refus("invalide", "Lien refusé", 400);
@@ -94,7 +100,7 @@ export class Espace extends DurableObject {
       return json({ rang: this.rang() });
     }
     if (!maitre) return refus("coupe", "Aucun téléphone n'est relié", 410);
-    if (geste === "couper" && q.method === "POST") { const { place } = await q.json(); this.ctx.storage.transactionSync(() => { this.vider(); if (place) { this.clients.vider(); this.noter("pc", ""); } }); return json({}); }
+    if (geste === "couper" && q.method === "POST") { const { place } = await q.json(); this.ctx.storage.transactionSync(() => { this.vider(); if (place) { this.clients.vider(); this.images.vider(); this.noter("pc", ""); } }); return json({}); }
     if (!this.lire("lien")) return refus("coupe", "Aucun téléphone n'est relié", 410);
     if (geste === "etat") return json({ lien: this.lire("lien"), rang: this.rang(), version: this.lire("version"), vu: Number(this.lire("vu")) || 0, attente: this.compter("boite"), cases: this.compter("cases"), taille: this.sql.databaseSize, acces: this.acces.etat() });
     if (geste === "cases" && q.method === "GET") return json({ cases: [...this.sql.exec("SELECT nom, e, le FROM cases WHERE c IS NOT NULL")].map((x) => [x.nom, x.e, x.le]) });
@@ -136,6 +142,14 @@ export class Espace extends DurableObject {
     for (const k of ["lien", "tel", "version", "vu", "pcvu", "socle"]) this.noter(k, "");
     for (const f of this.ctx.getWebSockets()) try { f.close(4001, "coupe"); } catch { /* déjà parti */ }
   }
+
+  /* ---------- Une image prêtée ---------- */
+  image(u) {
+    const c = this.images.lire(nomImage(u.pathname)); if (!c) return texte("Rien ici.", 404);
+    return new Response(c, { headers: { "content-type": "image/jpeg", "cache-control": "no-store", "x-content-type-options": "nosniff", "x-robots-tag": "noindex, nofollow", "content-security-policy": "default-src 'none'", "strict-transport-security": "max-age=31536000" } });
+  }
+  /** Une heure après la dernière prêtée, il n'en reste aucune, même si le PC s'est éteint avant de la reprendre. */
+  alarm() { this.images.ranger(); }
 
   /* ---------- Les espaces des clients ---------- */
   /** Le PC ou le téléphone en pose un, le rafraîchit ou le coupe. */
