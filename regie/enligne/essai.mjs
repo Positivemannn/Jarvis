@@ -17,6 +17,10 @@ let r, bons = 0; for (const fin = Date.now() + 18e4; Date.now() < fin && bons < 
 dire("l'adresse répond, et demande aux moteurs de passer leur chemin", bons === 5, r);
 r = await demander("/"); dire("sans le lien, il n'y a rien à voir", r.code === 404, r);
 r = await demander("/pc/etat"); dire("un PC qui ne se présente pas est refusé", r.code === 401, r);
+/* La porte des espaces clients est la même pour tous, et ne sait rien de personne. */
+const ESPACE = crypto.randomBytes(13).toString("hex"), chez = (preuve) => demander("/c/" + ESPACE + "/_/ouvrir", null, { preuve });
+r = await demander("/c/" + ESPACE + "/"); dire("la porte d'un espace client s'affiche, avec ses protections", r.code === 200 && r.t.includes("<h1>Votre espace</h1>") && /default-src 'none'; script-src 'nonce-[0-9a-f]{32}'/.test(r.h.get("content-security-policy")) && /no-store/.test(r.h.get("cache-control")) && /noindex/.test(r.h.get("x-robots-tag")), { t: r.t, h: Object.fromEntries(r.h) });
+r = await chez(hasard(32)); dire("un espace qui n'existe pas ne s'ouvre pas", r.code === 404 && r.j.code === "absent", r);
 r = await pc("etat"); if (r.code === 403) { console.log("Un PC tient déjà cette copie : le reste n'est pas essayé."); process.exit(faux ? 1 : 0); }
 dire("rien n'est relié", r.code === 410, r);
 r = await pc("ouvrir", { lien: LIEN, tel: sha(JETON) }); dire("le PC ouvre la copie", r.code === 200, r);
@@ -44,6 +48,10 @@ try {
   r = await tel("outil", { cle: hasard(32), serveur: "Brevo", outil: "contacts_get_contacts", entree: {} }); dire("des inscrits ne se demandent pas ici", r.code === 424 && r.j.code !== "sans_acces", r);
   r = await demander("/" + LIEN + "/_/outil", hasard(32), { cle: hasard(32), ...Q }); dire("un inconnu ne demande rien", r.code === 401, r);
   r = await pc("acces", { nom: "matomo", c: null }); dire("et le PC le retire", r.code === 200 && !r.j.acces.length, r);
+  /* L'espace d'un client : une boîte fermée, qui ne se rend qu'à qui a le lien et le code. */
+  const juste = hasard(32); r = await pc("client", { id: ESPACE, preuve: sha(juste), c: "fermé", neuf: true }); dire("le PC pose un espace client", r.code === 200 && r.j.clients.length === 1, r);
+  r = await chez(hasard(32)); dire("un code faux n'ouvre rien", r.code === 403 && r.j.reste === 4, r); r = await chez(juste); dire("le bon l'ouvre", r.code === 200 && r.j.c === "fermé", r); r = await tel("clients"); dire("le téléphone le voit ouvert", r.code === 200 && r.j.clients.length === 1 && r.j.clients[0].vues === 1, r);
+  await pc("client", { id: ESPACE, c: "" }); r = await chez(juste); dire("coupé, il ne s'ouvre plus", r.code === 410 && r.j.code === "ferme", r);
   P.close(); dire("le PC s'en va, le téléphone le sait", await jusqua(() => T.dits.at(-1).includes('"pc":false')), T.dits);
   r = await tel("cases?depuis=0"); dire("et depuis quand", !r.j.pc && Math.abs(Date.now() - r.j.pcVu) < 6e4, r.j.pcVu);
   await pc("couper", {}); dire("coupé depuis le PC, le téléphone l'apprend", await recu(T, "fermé 4001"), T.dits);

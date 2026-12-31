@@ -1,9 +1,12 @@
 /* La Régie en ligne : ce que le PC confie au téléphone, dans des cases fermées à clé.
    La clé n'arrive jamais ici : ce programme garde, rend et fait passer, sans pouvoir rien lire.
    Un seul PC en est propriétaire (le premier qui se présente), un seul lien ouvre la page.
+   Il tient aussi les espaces que la personne ouvre à ses clients, chacun derrière son lien et son code (clients.js, porte.js).
    Il lit aussi Matomo et Google pour eux, le temps d'une question, si la personne lui en a donné l'accès (acces.js). */
 import { DurableObject } from "cloudflare:workers";
 import { tenirAcces } from "./acces.js";
+import { lienClient, tenirClients } from "./clients.js";
+import { cspPorte, porte } from "./porte.js";
 import { permis } from "../pc/page/garde.js";
 
 const LIEN = /^[a-z0-9]{26}$/, PAGE = 8e5; // une réponse s'arrête vers 800 Ko : la suite vient à la demande suivante
@@ -16,13 +19,33 @@ const empreinte = async (t) => [...new Uint8Array(await crypto.subtle.digest("SH
 const porteur = (q) => (q.headers.get("authorization") || "").replace(/^Bearer /, "") || (q.headers.get("sec-websocket-protocol") || "").split(/, */)[1] || "";
 const COUPE = `<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Régie</title><body style="font:18px/1.6 system-ui;max-width:32em;margin:18vh auto;padding:0 20px"><h1>Ce téléphone a été coupé</h1><p>La copie en ligne n'existe plus. Pour en refaire une : sur ton PC, «&nbsp;Réglages&nbsp;», «&nbsp;Ton&nbsp;téléphone&nbsp;».</p>`;
 
+const copie = (env) => env.ESPACE.get(env.ESPACE.idFromName("regie-" + (env.EPOQUE || "1")), { locationHint: "weur" });
+/** Le corps d'une demande qui ne vient pas de nos appareils : au-delà de « max » octets, on n'écoute plus. */
+async function court(q, max) {
+  const L = []; let n = 0; if (!q.body) return "";
+  for (const l = q.body.getReader(); ; ) { const { done, value } = await l.read(); if (done) return new TextDecoder().decode(await new Blob(L).arrayBuffer()); if ((n += value.length) > max) { l.cancel().catch(() => {}); return null; } L.push(value); }
+}
+/** L'espace d'un client. Sa page est la même pour tous, et se sert sans réveiller la copie. Seul un code tapé va jusqu'à elle. */
+async function client(q, u, env) {
+  const [, , id, ...reste] = u.pathname.split("/"), ou = reste.join("/"); if (!lienClient(id)) return texte("Rien ici.", 404);
+  if (!reste.length) return new Response(null, { status: 301, headers: { location: "/c/" + id + "/" } });
+  if (!ou && (q.method === "GET" || q.method === "HEAD")) {
+    const n = crypto.randomUUID().replaceAll("-", ""), r = texte(porte(n), 200, "text/html");
+    for (const [k, v] of [["content-security-policy", cspPorte(n)], ["strict-transport-security", "max-age=31536000"], ["cross-origin-opener-policy", "same-origin"], ["cross-origin-resource-policy", "same-origin"], ["permissions-policy", "camera=(), microphone=(), geolocation=()"]]) r.headers.set(k, v);
+    return r;
+  }
+  if (ou !== "_/ouvrir" || q.method !== "POST") return texte("Rien ici.", 404);
+  const t = await court(q, 500); return t === null ? refus("invalide", "C'est trop long", 413) : copie(env).fetch(new Request(u, { method: "POST", body: t }));
+}
+
 export default {
   async fetch(q, env) {
     const u = new URL(q.url), [, a] = u.pathname.split("/");
     if (u.protocol === "http:" && !/^(127\.0\.0\.1|localhost)$/.test(u.hostname)) return Response.redirect("https://" + u.host + u.pathname, 301);
     if (u.pathname === "/robots.txt") return texte("User-agent: *\nDisallow: /\n");
+    if (a === "c") return client(q, u, env);
     if (a !== "pc" && !LIEN.test(a)) return texte("Rien ici.", 404);
-    return env.ESPACE.get(env.ESPACE.idFromName("regie-" + (env.EPOQUE || "1")), { locationHint: "weur" }).fetch(q);
+    return copie(env).fetch(q);
   },
 };
 
@@ -35,7 +58,7 @@ export class Espace extends DurableObject {
       CREATE INDEX IF NOT EXISTS cases_n ON cases (n);
       CREATE TABLE IF NOT EXISTS boite (n INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, le INTEGER NOT NULL, c TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS fichiers (version TEXT NOT NULL, chemin TEXT NOT NULL, type TEXT NOT NULL, c BLOB NOT NULL, PRIMARY KEY (version, chemin));`);
-    this.acces = tenirAcces(this.sql);
+    this.acces = tenirAcces(this.sql); this.clients = tenirClients(this.sql);
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong")); // tenir le fil ne réveille personne
   }
   lire(nom) { const [x] = this.sql.exec("SELECT valeur FROM reperes WHERE nom = ?", nom); return x ? x.valeur : ""; }
@@ -46,7 +69,7 @@ export class Espace extends DurableObject {
 
   async fetch(q) {
     const u = new URL(q.url), [, a, ...reste] = u.pathname.split("/");
-    try { return a === "pc" ? await this.pc(q, reste.join("/")) : await this.tel(q, u, a, reste); }
+    try { return a === "pc" ? await this.pc(q, reste.join("/")) : a === "c" ? await this.client(q, reste[0]) : await this.tel(q, u, a, reste); }
     catch (e) { console.error(e.message); return refus("panne", "La copie en ligne n'a pas répondu", 500); }
   }
 
@@ -55,6 +78,8 @@ export class Espace extends DurableObject {
     const secret = porteur(q), qui = secret.length >= 40 ? await empreinte(secret) : "", maitre = this.lire("pc");
     if (!qui) return refus("inconnu", "Ce PC ne s'est pas présenté", 401);
     if (maitre && maitre !== qui) return refus("prise", "Un autre PC tient déjà cette copie en ligne", 403);
+    if (geste === "clients") return json({ clients: maitre ? this.clients.liste() : [] });
+    if (geste === "client" && q.method === "POST") { const o = await q.json(); if (!maitre) this.noter("pc", qui); return this.espace(o); } // sans téléphone, le premier espace prend la place
     if (geste === "ouvrir" && q.method === "POST") {
       const { lien, tel } = await q.json();
       if (!LIEN.test(lien) || !/^[0-9a-f]{64}$/.test(tel)) return refus("invalide", "Lien refusé", 400);
@@ -62,7 +87,7 @@ export class Espace extends DurableObject {
       return json({ rang: this.rang() });
     }
     if (!maitre) return refus("coupe", "Aucun téléphone n'est relié", 410);
-    if (geste === "couper" && q.method === "POST") { const { place } = await q.json(); this.ctx.storage.transactionSync(() => { this.vider(); if (place) this.noter("pc", ""); }); return json({}); }
+    if (geste === "couper" && q.method === "POST") { const { place } = await q.json(); this.ctx.storage.transactionSync(() => { this.vider(); if (place) { this.clients.vider(); this.noter("pc", ""); } }); return json({}); }
     if (!this.lire("lien")) return refus("coupe", "Aucun téléphone n'est relié", 410);
     if (geste === "etat") return json({ lien: this.lire("lien"), rang: this.rang(), version: this.lire("version"), vu: Number(this.lire("vu")) || 0, attente: this.compter("boite"), cases: this.compter("cases"), taille: this.sql.databaseSize, acces: this.acces.etat() });
     if (geste === "cases" && q.method === "GET") return json({ cases: [...this.sql.exec("SELECT nom, e, le FROM cases WHERE c IS NOT NULL")].map((x) => [x.nom, x.e, x.le]) });
@@ -96,13 +121,26 @@ export class Espace extends DurableObject {
   }
   /** Une question à Matomo ou à Google. « cle » ouvre l'accès : elle arrive avec la question, et ne reste pas. Leur refus porte un numéro à lui (424) : pour un téléphone, 401 et 410 veulent dire « coupé ». */
   async chiffres({ cle, ...o }, leger) { try { return json(await this.acces.demander(cle, o, leger)); } catch (e) { if (!e.code) throw e; return refus(e.code, e.message, 424); } }
-  /** Lien changé ou coupé : tout s'en va, et l'ancien lien le dit au téléphone, qui vide aussi le sien. */
+  /** Lien changé ou coupé : tout ce qui est au téléphone s'en va, et l'ancien lien le lui dit, pour qu'il vide aussi le sien. Les espaces des clients restent. */
   vider() {
     const lien = this.lire("lien");
     if (lien) this.noter("coupes", JSON.stringify([lien, ...this.coupes()].slice(0, 20)));
     this.sql.exec("DELETE FROM cases"); this.sql.exec("DELETE FROM boite"); this.sql.exec("DELETE FROM fichiers"); this.acces.vider();
     for (const k of ["lien", "tel", "version", "vu", "pcvu", "socle"]) this.noter(k, "");
     for (const f of this.ctx.getWebSockets()) try { f.close(4001, "coupe"); } catch { /* déjà parti */ }
+  }
+
+  /* ---------- Les espaces des clients ---------- */
+  /** Le PC ou le téléphone en pose un, le rafraîchit ou le coupe. */
+  espace(o) {
+    const DIT = { invalide: "Espace refusé", absent: "Cet espace n'est plus en ligne", ferme: "Cet accès a été coupé", change: "Le code de cet espace a changé ailleurs", plein: "La copie en ligne ne tient pas plus de soixante espaces" };
+    try { this.clients.poser(o); return json({ clients: this.clients.liste() }); } catch (e) { if (!DIT[e.code]) throw e; return refus(e.code, DIT[e.code], e.etat); }
+  }
+  /** Le client tape son code. */
+  async client(q, id) {
+    let preuve = "", moi = false; try { const o = JSON.parse(await q.text()); preuve = String(o.preuve); moi = o.moi === true; } catch { /* illisible : refusé juste après */ }
+    if (!/^[\w-]{43}$/.test(preuve)) return refus("invalide", "Demande refusée", 400);
+    const e = await empreinte(preuve); try { return json(this.clients.ouvrir(id, e, moi)); } catch (x) { if (!x.etat) throw x; return json({ code: x.code, ...x.plus }, x.etat); }
   }
 
   /* ---------- Le téléphone ---------- */
@@ -124,6 +162,8 @@ export class Espace extends DurableObject {
       return json({});
     }
     if (reste[1] === "outil" && q.method === "POST") { const o = await q.json(); return permis(o.serveur, o.outil, o.entree) ? this.chiffres(o, true) : refus("sur_pc", "Ça se fait sur ton PC", 424); }
+    if (reste[1] === "clients" && q.method === "GET") return json({ clients: this.clients.liste() });
+    if (reste[1] === "client" && q.method === "POST") return this.espace(await q.json());
     if (reste[1] === "fil") return this.brancher(q, "tel");
     return refus("inconnu", "Rien ici", 404);
   }
