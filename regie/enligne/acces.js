@@ -31,12 +31,12 @@ export function tenirAcces(sql) {
   /** Un accès dure une heure, puis se renouvelle. Une fois à la fois : Matomo donne alors aussi de quoi le renouveler la fois d'après, et l'ancien ne vaut plus rien. « refuse » : celui dont le service ne veut plus. */
   function renouveler(nom, A, refuse) {
     const p = (tours.get(nom) || Promise.resolve()).catch(() => {}).then(async () => {
-      const a = await ouvrir(nom, A); if (a.jeton !== refuse && a.fin > Date.now() + MARGE) return a; // quelqu'un vient de le faire
+      const avant = rangee(nom)?.c, a = await ouvrir(nom, A); if (a.jeton !== refuse && a.fin > Date.now() + MARGE) return a; // quelqu'un vient de le faire
       let r; try { r = await lire("Le renouvellement de l'accès", a.jetons, { ...RESEAU, method: "POST", body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: a.suite, client_id: a.client, ...(a.secret ? { client_secret: a.secret } : {}) }) }); }
-      catch (e) { if (!/^(invalid_grant|invalid_client|unauthorized_client)$/.test(e.motif)) throw e; sql.exec("UPDATE acces SET perdu = ? WHERE nom = ?", Date.now(), nom); throw perdu(); } // un service en panne n'est pas un accès perdu
+      catch (e) { if (!/^(invalid_grant|invalid_client|unauthorized_client)$/.test(e.motif)) throw e; sql.exec("UPDATE acces SET perdu = ? WHERE nom = ? AND c = ?", Date.now(), nom, avant); throw perdu(); } // un service en panne n'est pas un accès perdu
       if (!r.access_token) throw refus("upstream_error", "le renouvellement de l'accès n'a rien rendu");
       const n = { ...a, jeton: r.access_token, le: Date.now(), fin: Date.now() + (Number(r.expires_in) || 3600) * 1000, suite: r.refresh_token || a.suite };
-      sql.exec("UPDATE acces SET c = ?, le = ?, perdu = 0 WHERE nom = ?", await A.fermer(n, "acces:" + nom), Date.now(), nom); return n; // retiré entre-temps, il ne revient pas
+      sql.exec("UPDATE acces SET c = ?, le = ?, perdu = 0 WHERE nom = ? AND c = ?", await A.fermer(n, "acces:" + nom), Date.now(), nom, avant); return n; // retiré ou redonné entre-temps, il ne revient pas
     });
     tours.set(nom, p); return p;
   }
