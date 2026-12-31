@@ -11,7 +11,7 @@ import { permis } from "../pc/page/garde.js";
 
 const LIEN = /^[a-z0-9]{26}$/, PAGE = 8e5; // une réponse s'arrête vers 800 Ko : la suite vient à la demande suivante
 const JOUR = 864e5, GARDE = 40 * JOUR; // un téléphone resté fermé plus longtemps reprend tout depuis le début
-const texte = (t, code = 200, type = "text/plain") => new Response(t, { status: code, headers: { "content-type": type + "; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff", "referrer-policy": "no-referrer", "x-robots-tag": "noindex, nofollow" } });
+const texte = (t, code = 200, type = "text/plain") => new Response(t, { status: code, headers: { "content-type": type + "; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff", "referrer-policy": "no-referrer", "x-robots-tag": "noindex, nofollow", "strict-transport-security": "max-age=31536000" } });
 const json = (o, code = 200) => texte(JSON.stringify(o), code, "application/json");
 const refus = (code, dit, etat) => json({ code, dit }, etat);
 const csp = (hote) => `default-src 'none'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' wss://${hote} https://fonts.googleapis.com https://fonts.gstatic.com; worker-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`;
@@ -20,6 +20,11 @@ const porteur = (q) => (q.headers.get("authorization") || "").replace(/^Bearer /
 const COUPE = `<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Régie</title><body style="font:18px/1.6 system-ui;max-width:32em;margin:18vh auto;padding:0 20px"><h1>Ce téléphone a été coupé</h1><p>La copie en ligne n'existe plus. Pour en refaire une : sur ton PC, «&nbsp;Réglages&nbsp;», «&nbsp;Ton&nbsp;téléphone&nbsp;».</p>`;
 
 const copie = (env) => env.ESPACE.get(env.ESPACE.idFromName("regie-" + (env.EPOQUE || "1")), { locationHint: "weur" });
+/* Qui insiste attend. Trente refus en une minute depuis la même adresse, et le reste de la minute se refuse ici, sans réveiller la copie : un robot qui essaie des clés n'use pas ce que le PC et le téléphone ont droit de demander dans la journée.
+   Compté en mémoire, jamais noté : l'adresse s'oublie avec sa minute. Une adresse IPv6 change facilement de fin : on n'en retient que le début. */
+const REFUS = 30, MINUTE = 6e4, essais = new Map(), dOu = (q) => { const ip = q.headers.get("cf-connecting-ip") || ""; return ip.includes(":") ? ip.split(":").slice(0, 4).join(":") : ip; };
+const insiste = (ip) => { const x = essais.get(ip); return !!x && x.n >= REFUS && x.fin > Date.now(); };
+function refuse(ip) { const x = essais.get(ip); if (x && x.fin > Date.now()) return x.n++; if (essais.size > 2000) essais.clear(); essais.set(ip, { n: 1, fin: Date.now() + MINUTE }); }
 /** Le corps d'une demande qui ne vient pas de nos appareils : au-delà de « max » octets, on n'écoute plus. */
 async function court(q, max) {
   const L = []; let n = 0; if (!q.body) return "";
@@ -31,7 +36,7 @@ async function client(q, u, env) {
   if (!reste.length) return new Response(null, { status: 301, headers: { location: "/c/" + id + "/" } });
   if (!ou && (q.method === "GET" || q.method === "HEAD")) {
     const n = crypto.randomUUID().replaceAll("-", ""), r = texte(porte(n), 200, "text/html");
-    for (const [k, v] of [["content-security-policy", cspPorte(n)], ["strict-transport-security", "max-age=31536000"], ["cross-origin-opener-policy", "same-origin"], ["cross-origin-resource-policy", "same-origin"], ["permissions-policy", "camera=(), microphone=(), geolocation=()"]]) r.headers.set(k, v);
+    for (const [k, v] of [["content-security-policy", cspPorte(n)], ["cross-origin-opener-policy", "same-origin"], ["cross-origin-resource-policy", "same-origin"], ["permissions-policy", "camera=(), microphone=(), geolocation=()"]]) r.headers.set(k, v);
     return r;
   }
   if (ou !== "_/ouvrir" || q.method !== "POST") return texte("Rien ici.", 404);
@@ -43,9 +48,11 @@ export default {
     const u = new URL(q.url), [, a] = u.pathname.split("/");
     if (u.protocol === "http:" && !/^(127\.0\.0\.1|localhost)$/.test(u.hostname)) return Response.redirect("https://" + u.host + u.pathname, 301);
     if (u.pathname === "/robots.txt") return texte("User-agent: *\nDisallow: /\n");
-    if (a === "c") return client(q, u, env);
-    if (a !== "pc" && !LIEN.test(a)) return texte("Rien ici.", 404);
-    return copie(env).fetch(q);
+    if (a !== "c" && a !== "pc" && !LIEN.test(a)) return texte("Rien ici.", 404);
+    const ip = dOu(q); if (insiste(ip)) return json({ code: "pause", dit: "Trop de demandes refusées : attends une minute", dans: 1 }, 429);
+    const r = await (a === "c" ? client(q, u, env) : copie(env).fetch(q));
+    if (ip && [400, 401, 403, 404, 410, 413, 429].includes(r.status)) refuse(ip); // 424 n'en est pas un : c'est Matomo ou Google qui dit non
+    return r;
   },
 };
 
