@@ -1,5 +1,6 @@
 # Met en ligne la copie chiffrée de la Régie (Cloudflare Worker « regie ») à chaque changement du dossier regie/.
 # Même secret que Jarvis. Ce programme ne connaît aucune clé et ne sait pas lire ce qu'il garde.
+# Le dossier regie/ vient du dépôt de la Régie (node enligne/livrer.mjs) : chaque fichier y garde son chemin.
 name: Mise en ligne de la Régie
 on:
   push:
@@ -30,15 +31,17 @@ jobs:
           curl -sS -o avant.json -H "$auth" "$api/services/regie"
           tag=$(jq -r '.result.default_environment.script.migration_tag // empty' avant.json)
           echo "stockage déjà en place : ${tag:-non}"
-          jq -n --arg tag "$tag" '{main_module: "worker.js", compatibility_date: "2026-12-01", bindings: [{type: "durable_object_namespace", name: "ESPACE", class_name: "Espace"}]}
+          jq -n --arg tag "$tag" '{main_module: "enligne/worker.js", compatibility_date: "2026-12-01", bindings: [{type: "durable_object_namespace", name: "ESPACE", class_name: "Espace"}]}
             + (if $tag == "" then {migrations: {new_tag: "v1", steps: [{new_sqlite_classes: ["Espace"]}]}} else {} end)' > meta.json
+          morceaux=()
+          while IFS= read -r f; do morceaux+=(-F "$f=@regie/$f;filename=$f;type=application/javascript+module"); echo "envoyé : $f"; done \
+            < <(cd regie && find . -type f \( -name '*.js' -o -name '*.mjs' \) ! -name essai.mjs | sed 's#^\./##' | sort)
           code=$(curl -sS -o out.json -w '%{http_code}' -X PUT "$api/scripts/regie" -H "$auth" \
-            -F "metadata=@meta.json;type=application/json" \
-            -F "worker.js=@regie/worker.js;filename=worker.js;type=application/javascript+module")
+            -F "metadata=@meta.json;type=application/json" "${morceaux[@]}")
           jq -c '{success, errors}' out.json
           test "$code" = 200
           code=$(curl -sS -o sous.json -w '%{http_code}' -X POST "$api/scripts/regie/subdomain" -H "$auth" -H 'content-type: application/json' -d '{"enabled":true,"previews_enabled":false}')
           jq -c '{success, errors}' sous.json
           test "$code" = 200
       - name: Aller-retour complet, sur la vraie adresse
-        run: node regie/essai.mjs https://regie.jarvis-ville.workers.dev
+        run: node regie/enligne/essai.mjs https://regie.jarvis-ville.workers.dev

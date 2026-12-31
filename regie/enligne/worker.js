@@ -1,7 +1,10 @@
 /* La Régie en ligne : ce que le PC confie au téléphone, dans des cases fermées à clé.
    La clé n'arrive jamais ici : ce programme garde, rend et fait passer, sans pouvoir rien lire.
-   Un seul PC en est propriétaire (le premier qui se présente), un seul lien ouvre la page. */
+   Un seul PC en est propriétaire (le premier qui se présente), un seul lien ouvre la page.
+   Il lit aussi Matomo et Google pour eux, le temps d'une question, si la personne lui en a donné l'accès (acces.js). */
 import { DurableObject } from "cloudflare:workers";
+import { tenirAcces } from "./acces.js";
+import { permis } from "../pc/page/garde.js";
 
 const LIEN = /^[a-z0-9]{26}$/, PAGE = 8e5; // une réponse s'arrête vers 800 Ko : la suite vient à la demande suivante
 const JOUR = 864e5, GARDE = 40 * JOUR; // un téléphone resté fermé plus longtemps reprend tout depuis le début
@@ -32,6 +35,7 @@ export class Espace extends DurableObject {
       CREATE INDEX IF NOT EXISTS cases_n ON cases (n);
       CREATE TABLE IF NOT EXISTS boite (n INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, le INTEGER NOT NULL, c TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS fichiers (version TEXT NOT NULL, chemin TEXT NOT NULL, type TEXT NOT NULL, c BLOB NOT NULL, PRIMARY KEY (version, chemin));`);
+    this.acces = tenirAcces(this.sql);
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong")); // tenir le fil ne réveille personne
   }
   lire(nom) { const [x] = this.sql.exec("SELECT valeur FROM reperes WHERE nom = ?", nom); return x ? x.valeur : ""; }
@@ -60,7 +64,7 @@ export class Espace extends DurableObject {
     if (!maitre) return refus("coupe", "Aucun téléphone n'est relié", 410);
     if (geste === "couper" && q.method === "POST") { const { place } = await q.json(); this.ctx.storage.transactionSync(() => { this.vider(); if (place) this.noter("pc", ""); }); return json({}); }
     if (!this.lire("lien")) return refus("coupe", "Aucun téléphone n'est relié", 410);
-    if (geste === "etat") return json({ lien: this.lire("lien"), rang: this.rang(), version: this.lire("version"), vu: Number(this.lire("vu")) || 0, attente: this.compter("boite"), cases: this.compter("cases"), taille: this.sql.databaseSize });
+    if (geste === "etat") return json({ lien: this.lire("lien"), rang: this.rang(), version: this.lire("version"), vu: Number(this.lire("vu")) || 0, attente: this.compter("boite"), cases: this.compter("cases"), taille: this.sql.databaseSize, acces: this.acces.etat() });
     if (geste === "cases" && q.method === "GET") return json({ cases: [...this.sql.exec("SELECT nom, e, le FROM cases WHERE c IS NOT NULL")].map((x) => [x.nom, x.e, x.le]) });
     if (geste === "cases" && q.method === "POST") {
       const { cases = [], faits = [] } = await q.json(); let n = this.rang(); const le = Date.now();
@@ -85,14 +89,18 @@ export class Espace extends DurableObject {
       if (fin && version !== avant) this.crier("tel", { version });
       return json({});
     }
+    if (geste === "acces" && q.method === "POST") { const { nom, c } = await q.json(); try { this.acces.poser(nom, c); } catch (e) { if (!e.code) throw e; return refus(e.code, e.message, 400); } return json({ acces: this.acces.etat() }); }
+    if (geste === "outil" && q.method === "POST") return this.chiffres(await q.json(), false);
     if (geste === "fil") return this.brancher(q, "pc");
     return refus("inconnu", "Rien ici", 404);
   }
+  /** Une question à Matomo ou à Google. « cle » ouvre l'accès : elle arrive avec la question, et ne reste pas. Leur refus porte un numéro à lui (424) : pour un téléphone, 401 et 410 veulent dire « coupé ». */
+  async chiffres({ cle, ...o }, leger) { try { return json(await this.acces.demander(cle, o, leger)); } catch (e) { if (!e.code) throw e; return refus(e.code, e.message, 424); } }
   /** Lien changé ou coupé : tout s'en va, et l'ancien lien le dit au téléphone, qui vide aussi le sien. */
   vider() {
     const lien = this.lire("lien");
     if (lien) this.noter("coupes", JSON.stringify([lien, ...this.coupes()].slice(0, 20)));
-    this.sql.exec("DELETE FROM cases"); this.sql.exec("DELETE FROM boite"); this.sql.exec("DELETE FROM fichiers");
+    this.sql.exec("DELETE FROM cases"); this.sql.exec("DELETE FROM boite"); this.sql.exec("DELETE FROM fichiers"); this.acces.vider();
     for (const k of ["lien", "tel", "version", "vu", "pcvu", "socle"]) this.noter(k, "");
     for (const f of this.ctx.getWebSockets()) try { f.close(4001, "coupe"); } catch { /* déjà parti */ }
   }
@@ -115,6 +123,7 @@ export class Espace extends DurableObject {
       this.crier("pc", { boite: this.compter("boite") });
       return json({});
     }
+    if (reste[1] === "outil" && q.method === "POST") { const o = await q.json(); return permis(o.serveur, o.outil, o.entree) ? this.chiffres(o, true) : refus("sur_pc", "Ça se fait sur ton PC", 424); }
     if (reste[1] === "fil") return this.brancher(q, "tel");
     return refus("inconnu", "Rien ici", 404);
   }

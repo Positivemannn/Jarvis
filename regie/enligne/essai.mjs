@@ -1,4 +1,4 @@
-/* L'aller-retour complet d'une copie en ligne : node regie/essai.mjs https://…
+/* L'aller-retour complet d'une copie en ligne : node enligne/essai.mjs https://…
    Avec des clés tirées au hasard et des cases vides de sens. Il prend la place, puis la rend. Si un PC la tient déjà, il s'arrête sans rien toucher. */
 import crypto from "node:crypto";
 import zlib from "node:zlib";
@@ -38,6 +38,12 @@ try {
   r = await pc("boite"); dire("le PC le trouve", r.j.boite.length === 1 && r.j.boite[0][1] === "changement", r);
   r = await pc("cases", { cases: [["d3", "e4", "neuf"], ["d1", "", null]], faits: ["essai-00001"] }); dire("il le range, le téléphone le sait", r.code === 200 && (await recu(T, "essai-00001")), T.dits);
   r = await tel("cases?depuis=" + p2.rang); dire("seul ce qui a changé repart", r.j.cases.length === 2 && !r.j.attente.length && r.j.cases[1][1] === null, r);
+  /* Un accès fermé à clé, posé par le PC : sans ce qui l'ouvre, il ne sert à rien, et il ne se demande que de ce qui se lit d'ici. */
+  r = await pc("acces", { nom: "matomo", c: "fermé" }); dire("le PC pose un accès fermé", r.code === 200 && r.j.acces.length === 1 && r.j.acces[0][0] === "matomo", r);
+  const Q = { serveur: "Matomo", outil: "matomo_site_list", entree: {} }; r = await tel("outil", { cle: hasard(32), ...Q }); dire("une clé tirée au hasard ne l'ouvre pas", r.code === 424 && r.j.code === "sans_acces", r);
+  r = await tel("outil", { cle: hasard(32), serveur: "Brevo", outil: "contacts_get_contacts", entree: {} }); dire("des inscrits ne se demandent pas ici", r.code === 424 && r.j.code !== "sans_acces", r);
+  r = await demander("/" + LIEN + "/_/outil", hasard(32), { cle: hasard(32), ...Q }); dire("un inconnu ne demande rien", r.code === 401, r);
+  r = await pc("acces", { nom: "matomo", c: null }); dire("et le PC le retire", r.code === 200 && !r.j.acces.length, r);
   P.close(); dire("le PC s'en va, le téléphone le sait", await jusqua(() => T.dits.at(-1).includes('"pc":false')), T.dits);
   r = await tel("cases?depuis=0"); dire("et depuis quand", !r.j.pc && Math.abs(Date.now() - r.j.pcVu) < 6e4, r.j.pcVu);
   await pc("couper", {}); dire("coupé depuis le PC, le téléphone l'apprend", await recu(T, "fermé 4001"), T.dits);
