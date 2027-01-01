@@ -49,7 +49,9 @@ try {
   const Q = { serveur: "Matomo", outil: "matomo_site_list", entree: {} }; r = await tel("outil", { cle: hasard(32), ...Q }); dire("une clé tirée au hasard ne l'ouvre pas", r.code === 424 && r.j.code === "sans_acces", r);
   r = await tel("outil", { cle: hasard(32), serveur: "Brevo", outil: "contacts_get_contacts", entree: {} }); dire("des inscrits ne se demandent pas ici", r.code === 424 && r.j.code !== "sans_acces", r);
   r = await demander("/" + LIEN + "/_/outil", hasard(32), { cle: hasard(32), ...Q }); dire("un inconnu ne demande rien", r.code === 401, r);
-  r = await pc("acces", { nom: "matomo", c: null }); dire("et le PC le retire", r.code === 200 && !r.j.acces.length, r);
+  r = await pc("acces", { nom: "ads", c: "fermé" }); dire("Google Ads a sa place aussi", r.code === 200 && r.j.acces.length === 2, r);
+  r = await tel("outil", { cle: hasard(32), serveur: "Google Ads", outil: "volumes", entree: { mots: [] } }); dire("et rien ne l'ouvre sans sa clé", r.code === 424 && r.j.code === "sans_acces", r);
+  for (const nom of ["ads", "matomo"]) r = await pc("acces", { nom, c: null }); dire("et le PC les retire", r.code === 200 && !r.j.acces.length, r);
   /* L'espace d'un client : une boîte fermée, qui ne se rend qu'à qui a le lien et le code. */
   const juste = hasard(32); r = await pc("client", { id: ESPACE, preuve: sha(juste), c: "fermé", neuf: true }); dire("le PC pose un espace client", r.code === 200 && r.j.clients.length === 1, r);
   r = await chez(hasard(32)); dire("un code faux n'ouvre rien", r.code === 403 && r.j.reste === 4, r); r = await chez(juste); dire("le bon l'ouvre", r.code === 200 && r.j.c === "fermé", r); r = await tel("clients"); dire("le téléphone le voit ouvert", r.code === 200 && r.j.clients.length === 1 && r.j.clients[0].vues === 1, r);

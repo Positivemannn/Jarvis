@@ -1,7 +1,8 @@
 /* Ce que la Régie demande à un service, et la forme de ce qu'elle en garde. Le même texte sert à ce PC et à la copie en ligne (enligne/acces.js), qui répond quand il est éteint.
    Chacun apporte son accès, la question et la réponse sont les mêmes. Rien ici n'écrit chez un service : que des lectures.
    Matomo https://developer.matomo.org/guides/reporting-api · Search Console https://developers.google.com/webmaster-tools/v1/searchanalytics/query
-   Google Analytics https://developers.google.com/analytics/devguides/reporting/data/v1/rest/v1beta/properties/runReport, et runRealtimeReport à côté */
+   Google Analytics https://developers.google.com/analytics/devguides/reporting/data/v1/rest/v1beta/properties/runReport, et runRealtimeReport à côté
+   Google Ads https://developers.google.com/google-ads/api/docs/keyword-planning/generate-historical-metrics, avec un compte de service : https://developers.google.com/identity/protocols/oauth2/service-account */
 export const refus = (code, message, o) => Object.assign(new Error(message), { code, ...o });
 
 /** Une réponse en JSON, ou un refus qui dit lequel et pourquoi. « statut » : le numéro que le service a rendu. « motif » : son mot à lui, quand il en donne un (« invalid_grant » : cet accès n'est plus valable). */
@@ -12,10 +13,11 @@ export async function lire(nom, url, o = {}) {
   if (r.status === 204) return {}; // fait, rien à dire
   let j = null; try { j = JSON.parse(t); } catch { /* page d'erreur en HTML */ }
   if (!r.ok) {
-    const m = String((j && ((j.error && (j.error.message || j.error_description)) || j.error_description || j.message || j.title || (typeof j.error === "string" && j.error))) || "").replace(/\s+/g, " ").slice(0, 260);
+    const g = j && j.error && Array.isArray(j.error.details) ? j.error.details.flatMap((d) => (d && d.errors) || [])[0] : null; // Google Ads range la vraie raison là-dessous
+    const m = String((j && ((g && g.message) || (j.error && (j.error.message || j.error_description)) || j.error_description || j.message || j.title || (typeof j.error === "string" && j.error))) || "").replace(/\s+/g, " ").slice(0, 260);
     if (r.status === 429) throw refus("rate_limited", nom + " reçoit trop de demandes : réessaie dans une minute");
-    const api = /^(?:Google )?([\w ]+ API) has not been used in project|^API ([\w ]+) .*disabled/i.exec(m); if (r.status === 403 && api) throw refus("acces", nom + " attend que tu actives « " + (api[1] || api[2]) + " » dans Google Cloud");
-    throw refus(r.status === 401 || r.status === 403 ? "acces" : "upstream_error", nom + (r.status === 401 || r.status === 403 ? " refuse l'accès" : " a répondu par une erreur (" + r.status + ")") + (m ? " : " + m : ""), { statut: r.status, motif: j && typeof j.error === "string" ? j.error.slice(0, 60) : "" });
+    const api = /^([\w ]+ API) has not been used in project|^API ([\w ]+) .*disabled/i.exec(m); if (r.status === 403 && api) throw refus("acces", nom + " attend que tu actives « " + (api[1] || api[2]) + " » dans Google Cloud");
+    throw refus(r.status === 401 || r.status === 403 ? "acces" : "upstream_error", nom + (r.status === 401 || r.status === 403 ? " refuse l'accès" : " a répondu par une erreur (" + r.status + ")") + (m ? " : " + m : ""), { statut: r.status, motif: g ? String(Object.values(g.errorCode || {})[0] || "").slice(0, 60) : j && typeof j.error === "string" ? j.error.slice(0, 60) : "" });
   }
   if (j === null) throw refus("upstream_error", nom + " a répondu autre chose que des données");
   return j;
@@ -79,3 +81,61 @@ export async function momentAnalytics(d, e) {
   if (!r.kind && !r.metricHeaders) throw refus("upstream_error", "Google Analytics a répondu autre chose que des chiffres"); // personne : un rapport sans lignes, pas rien
   return { lignes: (r.rows || []).map((x) => [(x.dimensionValues || []).map((v) => String(v.value ?? "")), Number(((x.metricValues || [])[0] || {}).value) || 0]) };
 }
+
+/* ---------- Un compte de service de Google ---------- */
+const enUrl = (x) => btoa(String.fromCharCode(...(x instanceof Uint8Array ? x : new TextEncoder().encode(JSON.stringify(x))))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+/** Il signe sa demande lui-même : ni page où dire oui, ni mot de passe. « jetons » : l'adresse où elle s'échange contre un accès d'une heure. -> { access_token, expires_in } */
+export async function jetonService({ mail, cle, id, jetons }, droits, nom = "Google", o = {}) {
+  const s = Math.floor(Date.now() / 1000), corps = enUrl({ alg: "RS256", typ: "JWT", ...(id ? { kid: id } : {}) }) + "." + enUrl({ iss: mail, scope: droits, aud: "https://oauth2.googleapis.com/token", iat: s - 30, exp: s + 3500 }); let sig;
+  try {
+    const k = await crypto.subtle.importKey("pkcs8", Uint8Array.from(atob(cle.replace(/-----[^-]+-----|\s/g, "")), (c) => c.charCodeAt(0)), { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["sign"]);
+    sig = enUrl(new Uint8Array(await crypto.subtle.sign("RSASSA-PKCS1-v1_5", k, new TextEncoder().encode(corps))));
+  } catch { throw refus("acces", "la clé de ce fichier Google est illisible"); }
+  try { return await lire(nom, jetons, { ...o, method: "POST", body: new URLSearchParams({ grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer", assertion: corps + "." + sig }) }); }
+  catch (e) { // ses refus, relus le 01/01/2027, https://developers.google.com/identity/protocols/oauth2/service-account (« JWT error codes ») : la clé n'existe plus là-bas, ou l'heure d'ici est fausse
+    throw /^(invalid_grant|invalid_client|deleted_client|disabled_client)$/.test(e.motif) ? Object.assign(e, { code: "acces", message: /short-lived/i.test(e.message) ? "l'heure de ce PC n'est pas juste, et Google refuse l'accès : règle-la dans Windows" : "Google ne reconnaît plus cette clé : crées-en une autre pour le même compte de service, puis choisis son fichier dans « Réglages »" }) : e;
+  }
+}
+
+/* ---------- Google Ads : combien de gens tapent une recherche ---------- */
+/* Une seule question, et rien ne s'écrit là-bas : ni annonce, ni campagne, ni budget. Seuls des mots partent : ni le site, ni la personne. */
+export const PORTEE_ADS = "https://www.googleapis.com/auth/adwords";
+const FRANCE = "geoTargetConstants/2250", PLUS = 2000, MOTS = 10, LONG = 80; // au-delà de dix mots ou de 80 lettres, Google Ads refuse une recherche
+const CLAIR = { NOT_ADS_USER: "ton compte Google Ads n'est plus ouvert à la Régie : invite de nouveau son adresse", USER_PERMISSION_DENIED: "ton compte Google Ads n'est plus ouvert à la Régie : invite de nouveau son adresse", CUSTOMER_NOT_ENABLED: "ton compte Google Ads est fermé, ou pas encore ouvert : regarde ce qu'il te demande",
+  // Relu le 01/01/2027, https://developers.google.com/google-ads/api/docs/api-policy/access-levels : compter des recherches demande l'accès « Basic », « De base » en français
+  ...Object.fromEntries(["CLOUD_PROJECT_NOT_APPROVED_FOR_PRODUCTION", "DEVELOPER_TOKEN_NOT_APPROVED"].map((m) => [m, "Google Ads demande l'accès « De base » pour compter des recherches : il se demande dans Google Cloud, sur la page « Google Ads API »"])) };
+let version = 26; // Google retire chaque version au bout d'un an environ : il le dit, et la suivante prend sa place
+async function ads(demander, chemin, corps) {
+  const depart = version;
+  for (let v = depart; v < depart + 9; v++) {
+    try { const r = await demander("/v" + v + "/" + chemin, corps); version = v; return r; }
+    catch (e) { if (e.motif !== "UNSUPPORTED_VERSION" && (e.statut !== 404 || e.motif)) throw CLAIR[e.motif] ? Object.assign(e, { message: CLAIR[e.motif] }) : e; }
+  }
+  throw refus("upstream_error", "Google Ads a changé de version : il faut une mise à jour de la Régie");
+}
+/** Les comptes Google Ads où cet accès est invité : leurs numéros. */
+export const comptesAds = async (demander) => ((await ads(demander, "customers:listAccessibleCustomers")).resourceNames || []).map((t) => (/^customers\/(\d+)$/.exec(t) || [])[1]).filter(Boolean);
+/** Une recherche sans les signes que Google Ads refuse. « proche » : sans accent ni pluriel non plus, car il n'en rend qu'une pour « gîte » et « gites ». */
+const permise = (t) => String(t).normalize("NFC").toLowerCase().replace(/’/g, "'").replace(/[^\p{L}\p{M}\p{N}'&+#. -]+/gu, " ").replace(/\s+/g, " ").trim();
+const proche = (t) => permise(t).normalize("NFD").replace(/\p{M}/gu, "").split(/[^\p{L}\p{N}]+/u).filter(Boolean).map((m) => (m.length > 3 ? m.replace(/[sx]$/, "") : m)).join(" ");
+/** Celle dont il veut à coup sûr : des lettres, des chiffres, et dix mots en comptant ceux qu'un trait d'union ou une apostrophe relie. */
+const simple = (t) => /^[a-z0-9\u00df-\u00f6\u00f8-\u00ff\u0153' -]+$/.test(t) && t.split(/[ '-]+/).length <= MOTS, FORME = /^(KEYWORD_\w+|INVALID_KEYWORD_TEXT|ILLEGAL_CHARS|INVALID_VALUE)$/;
+const DOUZE = ["JANUARY", "FEBRUARY", "MARCH", "APRIL", "MAY", "JUNE", "JULY", "AUGUST", "SEPTEMBER", "OCTOBER", "NOVEMBER", "DECEMBER"];
+const parMois = (L) => { const P = DOUZE.map((m) => ((L || []).filter((x) => x.month === m && x.monthlySearches != null).pop() || {}).monthlySearches); return P.every((n) => n !== undefined) ? [P.map(Number)] : []; };
+/** demander(chemin, corps) -> la réponse de Google. « compte » : le numéro du compte Google Ads où lire. */
+export const googleAds = (demander, compte) => ({
+  /** { mots } -> { lignes: [[la recherche, telle que demandée, combien de fois par mois en France, ses douze mois de janvier à décembre quand il les donne tous]] }.
+      Une recherche absente de la réponse : Google n'en donne pas de nombre. Aucun mot : la question « réponds-tu ? ». */
+  async volumes({ mots }) {
+    if (!Array.isArray(mots) || mots.length > PLUS || !mots.every((m) => typeof m === "string" && m.length < 300)) throw refus("invalid_argument", "la Régie ne demande pas ça à Google Ads");
+    if (!mots.length) { if (!(await comptesAds(demander)).includes(String(compte))) throw refus("acces", CLAIR.NOT_ADS_USER); return { lignes: [] }; }
+    const M = mots.map((m) => [m, permise(m)]).filter(([, t]) => t && t.length <= LONG && t.split(" ").length <= MOTS); if (!M.length) return { lignes: [] };
+    const poser = (L) => ads(demander, "customers/" + compte + ":generateKeywordHistoricalMetrics", { keywords: [...new Set(L.map(([, t]) => t))], geoTargetConstants: [FRANCE], keywordPlanNetwork: "GOOGLE_SEARCH" });
+    const r = await poser(M).catch(async (e) => { // une seule recherche dont Google ne veut pas, et toute la demande est refusée : elle repart avec les plus simples
+      const S = M.filter(([, t]) => simple(t)); if (!FORME.test(e.motif) || !S.length || S.length === M.length) throw e;
+      await new Promise((f) => { setTimeout(f, 1200); }); return poser(S); // Google Ads ne prend qu'une demande par seconde
+    });
+    const J = new Map(), P = new Map(); for (const x of r.results || []) for (const t of [x.text, ...(x.closeVariants || [])]) { if (!J.has(permise(t))) J.set(permise(t), x); if (!P.has(proche(t))) P.set(proche(t), x); }
+    return { lignes: M.flatMap(([m, t]) => { const k = (J.get(t) || P.get(proche(t)) || {}).keywordMetrics || {}; return k.avgMonthlySearches == null ? [] : [[m, Number(k.avgMonthlySearches) || 0, ...parMois(k.monthlySearchVolumes)]]; }) };
+  },
+});

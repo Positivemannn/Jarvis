@@ -1,19 +1,20 @@
-/* Lire Matomo et Google d'ici, même quand le PC est éteint.
+/* Lire Matomo, Google et Google Ads d'ici, même quand le PC est éteint.
    L'accès à chacun est rangé dans une boîte fermée, et ce qui l'ouvre n'est pas ici : le PC et le téléphone le donnent avec chaque question, et rien n'en reste après.
    Seule, cette copie en ligne ne peut donc rien lire. Que des lectures, les mêmes que sur le PC (pc/demandes.mjs), et aucun chiffre n'est gardé. */
 import { coffre } from "../pc/page/coffre.js";
 import { reduireLecture } from "../pc/page/garde.js";
-import { refus, lire, demanderMatomo, matomo, searchConsole, rapportAnalytics, momentAnalytics } from "../pc/demandes.mjs";
+import { refus, lire, demanderMatomo, matomo, searchConsole, rapportAnalytics, momentAnalytics, jetonService, PORTEE_ADS, googleAds } from "../pc/demandes.mjs";
 
 const MINUTE = 6e4, MARGE = 2 * MINUTE; // un accès presque fini est renouvelé d'avance
 const RESEAU = { redirect: "manual", delai: MINUTE }; // un accès ne suit jamais une redirection : il partirait ailleurs
-const google = (a) => (racine) => (chemin, corps) => lire("Google", racine + chemin, { ...RESEAU, method: corps ? "POST" : "GET", headers: { authorization: "Bearer " + a.jeton, ...(corps ? { "content-type": "application/json" } : {}) }, body: corps ? JSON.stringify(corps) : undefined })
+const google = (a, nom = "Google") => (racine) => (chemin, corps) => lire(nom, racine + chemin, { ...RESEAU, method: corps ? "POST" : "GET", headers: { authorization: "Bearer " + a.jeton, ...(corps ? { "content-type": "application/json" } : {}) }, body: corps ? JSON.stringify(corps) : undefined })
   .catch((e) => { throw e.statut === 403 && /sufficient permission/i.test(e.message) ? refus("pas_partage", "ton compte Google n'a pas accès à ce site") : e; });
 /** Ce qui se demande d'ici, et rien d'autre : service -> { boîte, outils }. « a » : l'accès ouvert. */
 const SERVICES = {
   Matomo: ["matomo", (a) => matomo(demanderMatomo({ url: a.url, porteur: a.jeton }, RESEAU))],
   "Searchconsole MCP": ["google", (a) => searchConsole(google(a)(a.url))],
   "Google Analytics": ["google", (a) => { const d = google(a)(a.donnees), vers = (geste) => ({ property, ...corps }) => d("/v1beta/" + property + geste, corps); return { run_report: (e) => rapportAnalytics(vers(":runReport"), e), run_realtime_report: (e) => momentAnalytics(vers(":runRealtimeReport"), e) }; }],
+  "Google Ads": ["ads", (a) => googleAds(google(a, "Google Ads")(a.url), a.compte)],
 };
 export const BOITES = [...new Set(Object.values(SERVICES).map(([b]) => b))];
 
@@ -28,12 +29,12 @@ export function tenirAcces(sql) {
     if (x.perdu && Date.now() - x.perdu < 5 * MINUTE) throw perdu(); // refusé à l'instant : on n'insiste pas à chaque question
     return a;
   }
-  /** Un accès dure une heure, puis se renouvelle. Une fois à la fois : Matomo donne alors aussi de quoi le renouveler la fois d'après, et l'ancien ne vaut plus rien. « refuse » : celui dont le service ne veut plus. */
+  /** Un accès dure une heure, puis se renouvelle. Un compte de service (« cle ») en signe un autre ; les autres en échangent un. Une fois à la fois : Matomo donne alors aussi de quoi le renouveler la fois d'après, et l'ancien ne vaut plus rien. « refuse » : celui dont le service ne veut plus. */
   function renouveler(nom, A, refuse) {
     const p = (tours.get(nom) || Promise.resolve()).catch(() => {}).then(async () => {
       const avant = rangee(nom)?.c, a = await ouvrir(nom, A); if (a.jeton !== refuse && a.fin > Date.now() + MARGE) return a; // quelqu'un vient de le faire
-      let r; try { r = await lire("Le renouvellement de l'accès", a.jetons, { ...RESEAU, method: "POST", body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: a.suite, client_id: a.client, ...(a.secret ? { client_secret: a.secret } : {}) }) }); }
-      catch (e) { if (!/^(invalid_grant|invalid_client|unauthorized_client)$/.test(e.motif)) throw e; sql.exec("UPDATE acces SET perdu = ? WHERE nom = ? AND c = ?", Date.now(), nom, avant); throw perdu(); } // un service en panne n'est pas un accès perdu
+      let r; try { r = a.cle ? await jetonService(a, PORTEE_ADS, "Le renouvellement de l'accès", RESEAU) : await lire("Le renouvellement de l'accès", a.jetons, { ...RESEAU, method: "POST", body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: a.suite, client_id: a.client, ...(a.secret ? { client_secret: a.secret } : {}) }) }); }
+      catch (e) { if (!/^(invalid_grant|(invalid|unauthorized|deleted|disabled)_client)$/.test(e.motif)) throw e; sql.exec("UPDATE acces SET perdu = ? WHERE nom = ? AND c = ?", Date.now(), nom, avant); throw perdu(); } // un service en panne n'est pas un accès perdu
       if (!r.access_token) throw refus("upstream_error", "le renouvellement de l'accès n'a rien rendu");
       const n = { ...a, jeton: r.access_token, le: Date.now(), fin: Date.now() + (Number(r.expires_in) || 3600) * 1000, suite: r.refresh_token || a.suite };
       sql.exec("UPDATE acces SET c = ?, le = ?, perdu = 0 WHERE nom = ? AND c = ?", await A.fermer(n, "acces:" + nom), Date.now(), nom, avant); return n; // retiré ou redonné entre-temps, il ne revient pas
