@@ -7,6 +7,7 @@ export const PERMIS = {
   Matomo: { matomo_report_processed: D, matomo_goal_list: D, matomo_site_list: D },
   "Google Analytics": { run_report: D, run_realtime_report: D }, // il ne le demande que par l'accès direct
   "Google Ads": { volumes: D }, // lui non plus : ce PC a déjà lu les mêmes
+  "Nuits prises": { lire: G },
   Brevo: { contacts_get_contacts: G, email_campaign_management_get_email_campaigns: G, lists_get_lists: D },
   "Google Sheets": { get_values: G, get_spreadsheet: D },
   "Google Calendar": { list_events: G, list_calendars: D },

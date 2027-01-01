@@ -52,6 +52,11 @@ try {
   r = await pc("acces", { nom: "ads", c: "fermé" }); dire("Google Ads a sa place aussi", r.code === 200 && r.j.acces.length === 2, r);
   r = await tel("outil", { cle: hasard(32), serveur: "Google Ads", outil: "volumes", entree: { mots: [] } }); dire("et rien ne l'ouvre sans sa clé", r.code === 424 && r.j.code === "sans_acces", r);
   for (const nom of ["ads", "matomo"]) r = await pc("acces", { nom, c: null }); dire("et le PC les retire", r.code === 200 && !r.j.acces.length, r);
+  /* Les nuits prises d'un site : une page ouverte à tous, sans accès. La copie va la lire dehors, et n'en rend rien d'autre que des dates. */
+  const nuits = (adresse, de = JETON) => tel("outil", { cle: hasard(32), serveur: "Nuits prises", outil: "lire", entree: { adresse } }, de);
+  r = await nuits("https://example.com/"); dire("la copie lit un site, et refuse une page qui n'a pas de nuits prises", r.code === 424 && /a répondu autre chose/.test(r.t) && !/Example/.test(r.t), r);
+  r = await nuits("http://127.0.0.1/"); dire("une adresse privée ne se lit pas d'ici", r.code === 424 && /cette adresse ne se lit pas d'ici/.test(r.t), r);
+  r = await nuits("https://example.com/", hasard(32)); dire("et un inconnu ne fait lire aucun site", r.code === 401, r);
   /* L'espace d'un client : une boîte fermée, qui ne se rend qu'à qui a le lien et le code. */
   const juste = hasard(32); r = await pc("client", { id: ESPACE, preuve: sha(juste), c: "fermé", neuf: true }); dire("le PC pose un espace client", r.code === 200 && r.j.clients.length === 1, r);
   r = await chez(hasard(32)); dire("un code faux n'ouvre rien", r.code === 403 && r.j.reste === 4, r); r = await chez(juste); dire("le bon l'ouvre", r.code === 200 && r.j.c === "fermé", r); r = await tel("clients"); dire("le téléphone le voit ouvert", r.code === 200 && r.j.clients.length === 1 && r.j.clients[0].vues === 1, r);

@@ -1,22 +1,23 @@
-/* Lire Matomo, Google et Google Ads d'ici, même quand le PC est éteint.
+/* Lire Matomo, Google et Google Ads d'ici, même quand le PC est éteint. Et les nuits prises qu'un site publie : elles sont ouvertes à tous, rien à ouvrir pour elles.
    L'accès à chacun est rangé dans une boîte fermée, et ce qui l'ouvre n'est pas ici : le PC et le téléphone le donnent avec chaque question, et rien n'en reste après.
    Seule, cette copie en ligne ne peut donc rien lire. Que des lectures, les mêmes que sur le PC (pc/demandes.mjs), et aucun chiffre n'est gardé. */
 import { coffre } from "../pc/page/coffre.js";
 import { reduireLecture } from "../pc/page/garde.js";
-import { refus, lire, demanderMatomo, matomo, searchConsole, rapportAnalytics, momentAnalytics, jetonService, PORTEE_ADS, googleAds } from "../pc/demandes.mjs";
+import { refus, lire, demanderMatomo, matomo, searchConsole, rapportAnalytics, momentAnalytics, jetonService, PORTEE_ADS, googleAds, nuitsPrises } from "../pc/demandes.mjs";
 
 const MINUTE = 6e4, MARGE = 2 * MINUTE; // un accès presque fini est renouvelé d'avance
 const RESEAU = { redirect: "manual", delai: MINUTE }; // un accès ne suit jamais une redirection : il partirait ailleurs
 const google = (a, nom = "Google") => (racine) => (chemin, corps) => lire(nom, racine + chemin, { ...RESEAU, method: corps ? "POST" : "GET", headers: { authorization: "Bearer " + a.jeton, ...(corps ? { "content-type": "application/json" } : {}) }, body: corps ? JSON.stringify(corps) : undefined })
   .catch((e) => { throw e.statut === 403 && /sufficient permission/i.test(e.message) ? refus("pas_partage", "ton compte Google n'a pas accès à ce site") : e; });
-/** Ce qui se demande d'ici, et rien d'autre : service -> { boîte, outils }. « a » : l'accès ouvert. */
+/** Ce qui se demande d'ici, et rien d'autre : service -> [boîte, outils]. « a » : l'accès ouvert. Sans boîte, aucune clé n'est demandée. */
 const SERVICES = {
   Matomo: ["matomo", (a) => matomo(demanderMatomo({ url: a.url, porteur: a.jeton }, RESEAU))],
   "Searchconsole MCP": ["google", (a) => searchConsole(google(a)(a.url))],
   "Google Analytics": ["google", (a) => { const d = google(a)(a.donnees), vers = (geste) => ({ property, ...corps }) => d("/v1beta/" + property + geste, corps); return { run_report: (e) => rapportAnalytics(vers(":runReport"), e), run_realtime_report: (e) => momentAnalytics(vers(":runRealtimeReport"), e) }; }],
   "Google Ads": ["ads", (a) => googleAds(google(a, "Google Ads")(a.url), a.compte)],
+  "Nuits prises": ["", () => ({ lire: (e) => nuitsPrises(e, RESEAU) })],
 };
-export const BOITES = [...new Set(Object.values(SERVICES).map(([b]) => b))];
+export const BOITES = [...new Set(Object.values(SERVICES).map(([b]) => b).filter(Boolean))];
 
 /** sql : la mémoire de la copie en ligne. */
 export function tenirAcces(sql) {
@@ -49,8 +50,9 @@ export function tenirAcces(sql) {
     /** « cle » : ce qui ouvre les boîtes. « leger » : pour le téléphone, la lecture des pages sans ce qu'il n'affiche pas. */
     async demander(cle, { serveur, outil, entree = {} }, leger) {
       const s = Object.hasOwn(SERVICES, serveur) && SERVICES[serveur]; if (!s) throw refus("invalid_argument", "ce service ne se lit pas d'ici");
-      const [nom, outils] = s; let A; try { A = await coffre(cle); } catch { throw refus("sans_acces", "il manque la clé de cet accès"); }
-      const poser = (a) => { const T = outils(a); if (!Object.hasOwn(T, outil)) throw refus("invalid_argument", "ça ne se demande pas d'ici"); return T[outil](entree); };
+      const [nom, outils] = s, poser = (a) => { const T = outils(a); if (!Object.hasOwn(T, outil)) throw refus("invalid_argument", "ça ne se demande pas d'ici"); return T[outil](entree); };
+      if (!nom) return { payload: await poser(), lu: Date.now() };
+      let A; try { A = await coffre(cle); } catch { throw refus("sans_acces", "il manque la clé de cet accès"); }
       let a = await ouvrir(nom, A), payload; if (a.fin <= Date.now() + MARGE) a = await renouveler(nom, A);
       try { payload = await poser(a); } catch (e) {
         if (e.code !== "acces" || e.statut === 403) throw e;

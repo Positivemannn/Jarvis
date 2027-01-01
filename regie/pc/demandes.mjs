@@ -2,7 +2,8 @@
    Chacun apporte son accès, la question et la réponse sont les mêmes. Rien ici n'écrit chez un service : que des lectures.
    Matomo https://developer.matomo.org/guides/reporting-api · Search Console https://developers.google.com/webmaster-tools/v1/searchanalytics/query
    Google Analytics https://developers.google.com/analytics/devguides/reporting/data/v1/rest/v1beta/properties/runReport, et runRealtimeReport à côté
-   Google Ads https://developers.google.com/google-ads/api/docs/keyword-planning/generate-historical-metrics, avec un compte de service : https://developers.google.com/identity/protocols/oauth2/service-account */
+   Google Ads https://developers.google.com/google-ads/api/docs/keyword-planning/generate-historical-metrics, avec un compte de service : https://developers.google.com/identity/protocols/oauth2/service-account
+   Les nuits prises d'un logement, elles, sont sur le site lui-même, ouvertes à tous. */
 export const refus = (code, message, o) => Object.assign(new Error(message), { code, ...o });
 
 /** Une réponse en JSON, ou un refus qui dit lequel et pourquoi. « statut » : le numéro que le service a rendu. « motif » : son mot à lui, quand il en donne un (« invalid_grant » : cet accès n'est plus valable). */
@@ -21,6 +22,16 @@ export async function lire(nom, url, o = {}) {
   }
   if (j === null) throw refus("upstream_error", nom + " a répondu autre chose que des données");
   return j;
+}
+
+/* ---------- Les nuits prises d'un logement, que son site publie ---------- */
+/* La page que lit déjà le calendrier du site : { pris: { "un-logement": ["2027-03-04"] }, maj, manque: ["un-autre"] }. Ni accès, ni nom : il n'en sort que des dates, quoi qu'elle réponde. */
+const PUBLIQUE = /^https:\/\/(?:[a-z\d-]+\.)+[a-z]{2,}\/[\w./%?&=~-]*$/i, NUIT = /^\d{4}-\d\d-\d\d$/;
+export async function nuitsPrises({ adresse } = {}, o = {}) {
+  if (typeof adresse !== "string" || adresse.length > 300 || !PUBLIQUE.test(adresse)) throw refus("invalid_argument", "cette adresse ne se lit pas d'ici");
+  const r = await lire("Ton site", adresse, { ...o, delai: 2e4, headers: { "user-agent": "Mozilla/5.0 (compatible; RegieDeSites/1.0)", accept: "application/json" } }), P = r && r.pris, L = (x) => (Array.isArray(x) ? x : []), nom = (k) => String(k).slice(0, 60);
+  if (!P || typeof P !== "object") throw refus("upstream_error", "ton site a répondu autre chose que des nuits prises");
+  return { le: Math.min(Date.parse(r.maj) || Date.now(), Date.now()), pris: Object.fromEntries(Object.entries(P).slice(0, 50).map(([k, N]) => [nom(k), [...new Set(L(N).filter((d) => NUIT.test(d)))].sort().slice(0, 1000)])), manque: L(r.manque).slice(0, 50).map(nom) };
 }
 
 /* ---------- Matomo ---------- */
