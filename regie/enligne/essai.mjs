@@ -60,6 +60,11 @@ try {
   /* L'espace d'un client : une boîte fermée, qui ne se rend qu'à qui a le lien et le code. */
   const juste = hasard(32); r = await pc("client", { id: ESPACE, preuve: sha(juste), c: "fermé", neuf: true }); dire("le PC pose un espace client", r.code === 200 && r.j.clients.length === 1, r);
   r = await chez(hasard(32)); dire("un code faux n'ouvre rien", r.code === 403 && r.j.reste === 4, r); r = await chez(juste); dire("le bon l'ouvre", r.code === 200 && r.j.c === "fermé", r); r = await tel("clients"); dire("le téléphone le voit ouvert", r.code === 200 && r.j.clients.length === 1 && r.j.clients[0].vues === 1, r);
+  /* Ce que le client répond : fermé aussi, et seulement sur la page qu'il a lue. */
+  const repondre = (o) => demander("/c/" + ESPACE + "/_/repondre", null, { preuve: juste, c: "avis", ...o }), vu = (await chez(juste)).j.le;
+  r = await repondre({ vu, preuve: hasard(32) }); dire("sans le code, aucune réponse n'entre", r.code === 403, r); r = await repondre({ vu: vu - 1 }); dire("ni sur une page changée depuis", r.code === 409 && r.j.code === "change", r);
+  r = await repondre({ vu }); dire("la bonne entre, et le PC l'apprend aussitôt", r.code === 200 && (await recu(P, '"reponses":true')), [r, P.dits]); r = await pc("clients"); const avis = (r.j.clients[0] || {}).reponses || []; dire("il la lit", avis.length === 1 && avis[0][2] === "avis", r);
+  r = await pc("lues", { id: ESPACE, L: [avis[0][0]] }); dire("lue, elle s'efface, et l'espace reste ouvert", r.code === 200 && !r.j.clients[0].reponses && (await chez(juste)).code === 200, r);
   await pc("client", { id: ESPACE, c: "" }); r = await chez(juste); dire("coupé, il ne s'ouvre plus", r.code === 410 && r.j.code === "ferme", r);
   /* Une image prêtée à un réseau : tout le monde peut la lire, le temps qu'il vienne la chercher. */
   const JPEG = Buffer.from("ffd8ffe000104a46494600ffd9", "hex"), pretee = async (nom) => { const x = await fetch(BASE + "/i/" + nom + ".jpg"); return { code: x.status, type: x.headers.get("content-type"), octets: Buffer.from(await x.arrayBuffer()) }; };

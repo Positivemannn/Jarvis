@@ -3,7 +3,7 @@
    Seule, cette copie en ligne ne peut donc rien lire. Que des lectures, les mêmes que sur le PC (pc/demandes.mjs), et aucun chiffre n'est gardé. */
 import { coffre } from "../pc/page/coffre.js";
 import { reduireLecture } from "../pc/page/garde.js";
-import { refus, lire, demanderMatomo, matomo, searchConsole, rapportAnalytics, momentAnalytics, jetonService, PORTEE_ADS, googleAds, nuitsPrises } from "../pc/demandes.mjs";
+import { refus, lire, demanderMatomo, matomo, searchConsole, pageParPage, rapportAnalytics, momentAnalytics, jetonService, PORTEE_ADS, googleAds, nuitsPrises } from "../pc/demandes.mjs";
 
 const MINUTE = 6e4, MARGE = 2 * MINUTE; // un accès presque fini est renouvelé d'avance
 const RESEAU = { redirect: "manual", delai: MINUTE }; // un accès ne suit jamais une redirection : il partirait ailleurs
@@ -12,7 +12,7 @@ const google = (a, nom = "Google") => (racine) => (chemin, corps) => lire(nom, r
 /** Ce qui se demande d'ici, et rien d'autre : service -> [boîte, outils]. « a » : l'accès ouvert. Sans boîte, aucune clé n'est demandée. */
 const SERVICES = {
   Matomo: ["matomo", (a) => matomo(demanderMatomo({ url: a.url, porteur: a.jeton }, RESEAU))],
-  "Searchconsole MCP": ["google", (a) => searchConsole(google(a)(a.url))],
+  "Searchconsole MCP": ["google", (a) => searchConsole(google(a)(a.url), google(a)(pageParPage(a.url)))],
   "Google Analytics": ["google", (a) => { const d = google(a)(a.donnees), vers = (geste) => ({ property, ...corps }) => d("/v1beta/" + property + geste, corps); return { run_report: (e) => rapportAnalytics(vers(":runReport"), e), run_realtime_report: (e) => momentAnalytics(vers(":runRealtimeReport"), e) }; }],
   "Google Ads": ["ads", (a) => googleAds(google(a, "Google Ads")(a.url), a.compte)],
   "Nuits prises": ["", () => ({ lire: (e) => nuitsPrises(e, RESEAU) })],

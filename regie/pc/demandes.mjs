@@ -1,6 +1,6 @@
 /* Ce que la Régie demande à un service, et la forme de ce qu'elle en garde. Le même texte sert à ce PC et à la copie en ligne (enligne/acces.js), qui répond quand il est éteint.
    Chacun apporte son accès, la question et la réponse sont les mêmes. Rien ici n'écrit chez un service : que des lectures.
-   Matomo https://developer.matomo.org/guides/reporting-api · Search Console https://developers.google.com/webmaster-tools/v1/searchanalytics/query
+   Matomo https://developer.matomo.org/guides/reporting-api · Search Console https://developers.google.com/webmaster-tools/v1/searchanalytics/query, et urlInspection, sitemaps à côté
    Google Analytics https://developers.google.com/analytics/devguides/reporting/data/v1/rest/v1beta/properties/runReport, et runRealtimeReport à côté
    Google Ads https://developers.google.com/google-ads/api/docs/keyword-planning/generate-historical-metrics, avec un compte de service : https://developers.google.com/identity/protocols/oauth2/service-account
    Les nuits prises d'un logement, elles, sont sur le site lui-même, ouvertes à tous. */
@@ -62,8 +62,30 @@ export const matomo = (demander) => ({
 });
 
 /* ---------- Search Console ---------- */
-/** demander(chemin, corps) -> la réponse de Google. */
-export const searchConsole = (demander) => ({
+/** Où en est une page chez Google, d'après ses propres mots : https://developers.google.com/webmaster-tools/v1/urlInspection.index/UrlInspectionResult
+    L'ordre compte : une page fermée à Google n'est pas « pas encore lue ». Sa phrase (coverageState) n'est lue que pour ce que ses autres champs ne disent pas. */
+function chezGoogle(x, url) {
+  const est = (k, ...V) => V.includes(x[k]), dit = (r) => r.test(x.coverageState || ""), nue = (u) => String(u || "").replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "");
+  return x.verdict === "PASS" ? "oui"
+    : est("indexingState", "BLOCKED_BY_META_TAG", "BLOCKED_BY_HTTP_HEADER") ? "cachee"
+    : est("robotsTxtState", "DISALLOWED") || est("indexingState", "BLOCKED_BY_ROBOTS_TXT") || est("pageFetchState", "BLOCKED_ROBOTS_TXT") ? "robots"
+    : est("pageFetchState", "NOT_FOUND") ? "absente" : est("pageFetchState", "SOFT_404") ? "vide"
+    : est("pageFetchState", "REDIRECT_ERROR") || dit(/redirect/i) ? "renvoi"
+    : est("pageFetchState", "SERVER_ERROR", "ACCESS_DENIED", "ACCESS_FORBIDDEN", "BLOCKED_4XX", "INTERNAL_CRAWL_ERROR") ? "panne"
+    : (x.googleCanonical && nue(x.googleCanonical) !== nue(url)) || dit(/duplicate|canonical/i) ? "autre"
+    : dit(/unknown/i) ? "inconnue" : dit(/discovered/i) ? "connue" : x.lastCrawlTime || dit(/crawled/i) ? "lue" : "inconnue";
+}
+/** L'adresse où Google répond page par page : ce n'est pas celle de ses chiffres. */
+export const pageParPage = (racine) => racine.replace("//www.googleapis.com", "//searchconsole.googleapis.com");
+/** demander(chemin, corps) -> la réponse de Google. « ausujet » : la même chose, à l'adresse où il répond page par page. */
+export const searchConsole = (demander, ausujet = demander) => ({
+  /** Cette page est-elle dans Google ? Deux mille questions par jour et par site (https://developers.google.com/webmaster-tools/limits). Il répond de mémoire : la question ne le fait pas venir. */
+  async page({ siteUrl, url }) {
+    const r = (await ausujet("/v1/urlInspection/index:inspect", { inspectionUrl: String(url), siteUrl: String(siteUrl), languageCode: "en-US" })).inspectionResult || {}, x = r.indexStatusResult; if (!x) throw refus("upstream_error", "Google n'a rien dit de cette page");
+    const etat = chezGoogle(x, url); return { etat, lue: String(x.lastCrawlTime || "").slice(0, 10), ...(etat === "autre" && x.googleCanonical ? { autre: String(x.googleCanonical).slice(0, 300) } : {}), lien: /^https:\/\/search\.google\.com\//.test(r.inspectionResultLink || "") ? r.inspectionResultLink : "" };
+  },
+  /** Les plans de ce site que Google connaît, et le jour où il les a lus. */
+  plans: async ({ siteUrl }) => ({ plans: ((await demander("/webmasters/v3/sites/" + encodeURIComponent(siteUrl) + "/sitemaps")).sitemap || []).slice(0, 20).map((p) => ({ u: String(p.path || ""), lu: String(p.lastDownloaded || "").slice(0, 10), attend: !!p.isPending, erreurs: Number(p.errors) || 0 })) }),
   async query(e) {
     const r = await demander("/webmasters/v3/sites/" + encodeURIComponent(e.siteUrl) + "/searchAnalytics/query", { startDate: e.startDate, endDate: e.endDate, dimensions: (e.dimensions || []).map((d) => String(d).toLowerCase()), rowLimit: Math.min(Number(e.rowLimit) || 1000, 25000), dataState: String(e.dataState || "all").toLowerCase(), ...(e.scope === "GENERATIVE_AI" ? { scope: "generativeAi" } : {}) }), m = r.metadata || {};
     return { rows: r.rows || [], responseAggregationType: r.responseAggregationType || "auto", metadata: { firstIncompleteDate: m.first_incomplete_date || m.firstIncompleteDate || "" } };
@@ -109,7 +131,9 @@ export async function jetonService({ mail, cle, id, jetons }, droits, nom = "Goo
 }
 
 /* ---------- Google Ads : combien de gens tapent une recherche ---------- */
-/* Une seule question, et rien ne s'écrit là-bas : ni annonce, ni campagne, ni budget. Seuls des mots partent : ni le site, ni la personne. */
+/* Trois questions, et rien ne s'écrit là-bas : ni annonce, ni campagne, ni budget. Seuls partent des mots, ou l'adresse d'un concurrent suivi : ni le site de la personne, ni la personne.
+   Combien de gens la tapent, et mois par mois sur quatre ans : https://developers.google.com/google-ads/api/docs/keyword-planning/generate-historical-metrics
+   Celles que Google associe à un site : https://developers.google.com/google-ads/api/docs/keyword-planning/generate-keyword-ideas. Il ne dit ni l'ordre, ni la place de ce site dans ses résultats. */
 export const PORTEE_ADS = "https://www.googleapis.com/auth/adwords";
 const FRANCE = "geoTargetConstants/2250", PLUS = 2000, MOTS = 10, LONG = 80; // au-delà de dix mots ou de 80 lettres, Google Ads refuse une recherche
 const CLAIR = { NOT_ADS_USER: "ton compte Google Ads n'est plus ouvert à la Régie : invite de nouveau son adresse", USER_PERMISSION_DENIED: "ton compte Google Ads n'est plus ouvert à la Régie : invite de nouveau son adresse", CUSTOMER_NOT_ENABLED: "ton compte Google Ads est fermé, ou pas encore ouvert : regarde ce qu'il te demande",
@@ -132,21 +156,50 @@ const proche = (t) => permise(t).normalize("NFD").replace(/\p{M}/gu, "").split(/
 /** Celle dont il veut à coup sûr : des lettres, des chiffres, et dix mots en comptant ceux qu'un trait d'union ou une apostrophe relie. */
 const simple = (t) => /^[a-z0-9\u00df-\u00f6\u00f8-\u00ff\u0153' -]+$/.test(t) && t.split(/[ '-]+/).length <= MOTS, FORME = /^(KEYWORD_\w+|INVALID_KEYWORD_TEXT|ILLEGAL_CHARS|INVALID_VALUE)$/;
 const DOUZE = ["JANUARY", "FEBRUARY", "MARCH", "APRIL", "MAY", "JUNE", "JULY", "AUGUST", "SEPTEMBER", "OCTOBER", "NOVEMBER", "DECEMBER"];
+const AN = (d) => ({ year: String(d.getUTCFullYear()), month: DOUZE[d.getUTCMonth()] }), DOMAINE = /^[a-z\d-]+(\.[a-z\d-]+)+$/, ILLISIBLE = /^(URL_CRAWL_ERROR|INVALID_VALUE)$/, IDEES = 10000, PAGES = 3; // idées par page, et pages lues au plus pour un site
+/** Google Ads ne prend qu'une question par seconde : la suivante attend son tour. */
+let libre = 0;
+const tour = async () => { const t = Math.max(Date.now(), libre), n = t - Date.now(); libre = t + 1200; if (n > 0) await new Promise((f) => { setTimeout(f, n); }); };
 const parMois = (L) => { const P = DOUZE.map((m) => ((L || []).filter((x) => x.month === m && x.monthlySearches != null).pop() || {}).monthlySearches); return P.every((n) => n !== undefined) ? [P.map(Number)] : []; };
 /** demander(chemin, corps) -> la réponse de Google. « compte » : le numéro du compte Google Ads où lire. */
-export const googleAds = (demander, compte) => ({
-  /** { mots } -> { lignes: [[la recherche, telle que demandée, combien de fois par mois en France, ses douze mois de janvier à décembre quand il les donne tous]] }.
-      Une recherche absente de la réponse : Google n'en donne pas de nombre. Aucun mot : la question « réponds-tu ? ». */
-  async volumes({ mots }) {
-    if (!Array.isArray(mots) || mots.length > PLUS || !mots.every((m) => typeof m === "string" && m.length < 300)) throw refus("invalid_argument", "la Régie ne demande pas ça à Google Ads");
-    if (!mots.length) { if (!(await comptesAds(demander)).includes(String(compte))) throw refus("acces", CLAIR.NOT_ADS_USER); return { lignes: [] }; }
-    const M = mots.map((m) => [m, permise(m)]).filter(([, t]) => t && t.length <= LONG && t.split(" ").length <= MOTS); if (!M.length) return { lignes: [] };
-    const poser = (L) => ads(demander, "customers/" + compte + ":generateKeywordHistoricalMetrics", { keywords: [...new Set(L.map(([, t]) => t))], geoTargetConstants: [FRANCE], keywordPlanNetwork: "GOOGLE_SEARCH" });
-    const r = await poser(M).catch(async (e) => { // une seule recherche dont Google ne veut pas, et toute la demande est refusée : elle repart avec les plus simples
+export const googleAds = (demander, compte) => {
+  const interdit = () => refus("invalid_argument", "la Régie ne demande pas ça à Google Ads"), la = (corps) => ({ geoTargetConstants: [FRANCE], keywordPlanNetwork: "GOOGLE_SEARCH", ...corps });
+  const poser = async (quoi, corps) => { await tour(); return ads(demander, "customers/" + compte + ":" + quoi, la(corps)); };
+  /** Ce que Google sait de chaque recherche : [[la recherche, telle que demandée, ses mesures]]. */
+  async function mesures(mots, o = {}) {
+    if (!Array.isArray(mots) || mots.length > PLUS || !mots.every((m) => typeof m === "string" && m.length < 300)) throw interdit();
+    const M = mots.map((m) => [m, permise(m)]).filter(([, t]) => t && t.length <= LONG && t.split(" ").length <= MOTS); if (!M.length) return [];
+    const compter = (L) => poser("generateKeywordHistoricalMetrics", { keywords: [...new Set(L.map(([, t]) => t))], ...o });
+    const r = await compter(M).catch((e) => { // une seule recherche dont Google ne veut pas, et toute la demande est refusée : elle repart avec les plus simples
       const S = M.filter(([, t]) => simple(t)); if (!FORME.test(e.motif) || !S.length || S.length === M.length) throw e;
-      await new Promise((f) => { setTimeout(f, 1200); }); return poser(S); // Google Ads ne prend qu'une demande par seconde
+      return compter(S);
     });
     const J = new Map(), P = new Map(); for (const x of r.results || []) for (const t of [x.text, ...(x.closeVariants || [])]) { if (!J.has(permise(t))) J.set(permise(t), x); if (!P.has(proche(t))) P.set(proche(t), x); }
-    return { lignes: M.flatMap(([m, t]) => { const k = (J.get(t) || P.get(proche(t)) || {}).keywordMetrics || {}; return k.avgMonthlySearches == null ? [] : [[m, Number(k.avgMonthlySearches) || 0, ...parMois(k.monthlySearchVolumes)]]; }) };
-  },
-});
+    return M.map(([m, t]) => [m, (J.get(t) || P.get(proche(t)) || {}).keywordMetrics || {}]);
+  }
+  return {
+    /** { mots } -> { lignes: [[la recherche, telle que demandée, combien de fois par mois en France, ses douze mois de janvier à décembre quand il les donne tous]] }.
+        Une recherche absente de la réponse : Google n'en donne pas de nombre. Aucun mot : la question « réponds-tu ? ». */
+    async volumes({ mots }) {
+      if (Array.isArray(mots) && !mots.length) { if (!(await comptesAds(demander)).includes(String(compte))) throw refus("acces", CLAIR.NOT_ADS_USER); return { lignes: [] }; }
+      return { lignes: (await mesures(mots)).flatMap(([m, k]) => (k.avgMonthlySearches == null ? [] : [[m, Number(k.avgMonthlySearches) || 0, ...parMois(k.monthlySearchVolumes)]])) };
+    },
+    /** { mots } -> { lignes: [[la recherche, [["AAAA-MM", combien de fois ce mois-là]]]] }, sur les quatre dernières années, ou ce que Google en a. Le nombre de tous les jours, lui, reste celui de « volumes ». */
+    async mois({ mots }) {
+      const T = new Date(), le = (n) => AN(new Date(Date.UTC(T.getUTCFullYear(), T.getUTCMonth() - n, 1)));
+      return { lignes: (await mesures(mots, { historicalMetricsOptions: { yearMonthRange: { start: le(48), end: le(1) } } })).map(([m, k]) => [m, (k.monthlySearchVolumes || []).filter((x) => DOUZE.includes(x.month) && x.monthlySearches != null).map((x) => [x.year + "-" + String(DOUZE.indexOf(x.month) + 1).padStart(2, "0"), Number(x.monthlySearches) || 0]).sort((a, b) => (a[0] < b[0] ? -1 : 1))]) };
+    },
+    /** { site } -> { lignes: [[une recherche que Google associe à ce site, combien de fois par mois en France]] }, la plus tapée d'abord, dix fois par mois au moins. Seul son nom de domaine part. Un site que Google n'arrive pas à lire n'en a aucune. */
+    async idees({ site }) {
+      if (typeof site !== "string" || site.length > 253 || !DOMAINE.test(site)) throw interdit();
+      const M = new Map(); let champs = "?fields=results(text,keywordIdeaMetrics(avgMonthlySearches)),nextPageToken", page = ""; // le reste de la réponse ne sert pas, et pèse dix fois plus
+      for (let n = 0; n < PAGES && M.size < IDEES; n++) {
+        const corps = { siteSeed: { site }, language: "languageConstants/1002", includeAdultKeywords: false, pageSize: IDEES, ...(page ? { pageToken: page } : {}) };
+        const r = await poser("generateKeywordIdeas" + champs, corps).catch((e) => { if (e.statut !== 400 || e.motif || !champs) throw e; champs = ""; return poser("generateKeywordIdeas", corps); }).catch((e) => { if (ILLISIBLE.test(e.motif)) return {}; throw e.statut === 403 && !CLAIR[e.motif] ? Object.assign(e, { message: "Google Ads ne dit pas à ton compte quelles recherches vont avec un site" }) : e; });
+        for (const x of r.results || []) { const v = Number((x.keywordIdeaMetrics || {}).avgMonthlySearches) || 0; if (v >= 10 && typeof x.text === "string" && x.text.length <= LONG) M.set(x.text, v); }
+        page = r.nextPageToken || ""; if (!page) break;
+      }
+      return { lignes: [...M].sort((a, b) => b[1] - a[1]).slice(0, IDEES) };
+    },
+  };
+};

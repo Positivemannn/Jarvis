@@ -3,7 +3,7 @@
    Le reste (les clés, les réglages, un brouillon à déposer, le contenu de Notion) se fait sur le PC. */
 const G = "garde", D = "direct";
 export const PERMIS = {
-  "Searchconsole MCP": { query: G, sites_list: D },
+  "Searchconsole MCP": { query: G, sites_list: D, page: D, plans: D },
   Matomo: { matomo_report_processed: D, matomo_goal_list: D, matomo_site_list: D },
   "Google Analytics": { run_report: D, run_realtime_report: D }, // il ne le demande que par l'accès direct
   "Google Ads": { volumes: D }, // lui non plus : ce PC a déjà lu les mêmes

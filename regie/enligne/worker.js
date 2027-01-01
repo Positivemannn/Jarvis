@@ -32,7 +32,8 @@ async function court(q, max) {
   const L = []; let n = 0; if (!q.body) return "";
   for (const l = q.body.getReader(); ; ) { const { done, value } = await l.read(); if (done) return new TextDecoder().decode(await new Blob(L).arrayBuffer()); if ((n += value.length) > max) { l.cancel().catch(() => {}); return null; } L.push(value); }
 }
-/** L'espace d'un client. Sa page est la même pour tous, et se sert sans réveiller la copie. Seul un code tapé va jusqu'à elle. */
+/** L'espace d'un client. Sa page est la même pour tous, et se sert sans réveiller la copie. Seuls un code tapé et une réponse vont jusqu'à elle. */
+const PORTE = { "_/ouvrir": 500, "_/repondre": 12e3 };
 async function client(q, u, env) {
   const [, , id, ...reste] = u.pathname.split("/"), ou = reste.join("/"); if (!lienClient(id)) return texte("Rien ici.", 404);
   if (!reste.length) return new Response(null, { status: 301, headers: { location: "/c/" + id + "/" } });
@@ -41,8 +42,8 @@ async function client(q, u, env) {
     for (const [k, v] of [["content-security-policy", cspPorte(n)], ["cross-origin-opener-policy", "same-origin"], ["cross-origin-resource-policy", "same-origin"], ["permissions-policy", "camera=(), microphone=(), geolocation=()"]]) r.headers.set(k, v);
     return r;
   }
-  if (ou !== "_/ouvrir" || q.method !== "POST") return texte("Rien ici.", 404);
-  const t = await court(q, 500); return t === null ? refus("invalide", "C'est trop long", 413) : copie(env).fetch(new Request(u, { method: "POST", body: t }));
+  if (!Object.hasOwn(PORTE, ou) || q.method !== "POST") return texte("Rien ici.", 404);
+  const t = await court(q, PORTE[ou]); return t === null ? refus("invalide", "C'est trop long", 413) : copie(env).fetch(new Request(u, { method: "POST", body: t }));
 }
 
 export default {
@@ -78,7 +79,7 @@ export class Espace extends DurableObject {
 
   async fetch(q) {
     const u = new URL(q.url), [, a, ...reste] = u.pathname.split("/");
-    try { return a === "pc" ? await this.pc(q, reste.join("/")) : a === "c" ? await this.client(q, reste[0]) : a === "i" ? this.image(u) : await this.tel(q, u, a, reste); }
+    try { return a === "pc" ? await this.pc(q, reste.join("/")) : a === "c" ? await this.client(q, reste[0], reste[2]) : a === "i" ? this.image(u) : await this.tel(q, u, a, reste); }
     catch (e) { console.error(e.message); return refus("panne", "La copie en ligne n'a pas répondu", 500); }
   }
 
@@ -89,6 +90,7 @@ export class Espace extends DurableObject {
     if (maitre && maitre !== qui) return refus("prise", "Un autre PC tient déjà cette copie en ligne", 403);
     if (geste === "clients") return json({ clients: maitre ? this.clients.liste() : [] });
     if (geste === "client" && q.method === "POST") { const o = await q.json(); if (!maitre) this.noter("pc", qui); return this.espace(o); } // sans téléphone, le premier espace prend la place
+    if (geste === "lues" && q.method === "POST") return this.espace(await q.json(), true);
     if (geste === "image" && q.method === "POST") {
       const { c, rendre } = await q.json(); if (!maitre) this.noter("pc", qui);
       try { if (rendre) return json(this.images.rendre(rendre)); const r = this.images.preter(c); await this.ctx.storage.setAlarm(Date.now() + UNE_HEURE + 1000); return json(r); } catch (e) { if (!e.code) throw e; return refus(e.code, e.message, 400); }
@@ -152,16 +154,16 @@ export class Espace extends DurableObject {
   alarm() { this.images.ranger(); }
 
   /* ---------- Les espaces des clients ---------- */
-  /** Le PC ou le téléphone en pose un, le rafraîchit ou le coupe. */
-  espace(o) {
+  /** Le PC ou le téléphone en pose un, le rafraîchit ou le coupe. « lues » : il a pris les réponses qui attendaient. */
+  espace(o, lues) {
     const DIT = { invalide: "Espace refusé", absent: "Cet espace n'est plus en ligne", ferme: "Cet accès a été coupé", change: "Le code de cet espace a changé ailleurs", plein: "La copie en ligne ne tient pas plus de soixante espaces" };
-    try { this.clients.poser(o); return json({ clients: this.clients.liste() }); } catch (e) { if (!DIT[e.code]) throw e; return refus(e.code, DIT[e.code], e.etat); }
+    try { if (lues) this.clients.lues(o.id, o.L); else this.clients.poser(o); return json({ clients: this.clients.liste() }); } catch (e) { if (!DIT[e.code]) throw e; return refus(e.code, DIT[e.code], e.etat); }
   }
-  /** Le client tape son code. */
-  async client(q, id) {
-    let preuve = "", moi = false; try { const o = JSON.parse(await q.text()); preuve = String(o.preuve); moi = o.moi === true; } catch { /* illisible : refusé juste après */ }
-    if (!/^[\w-]{43}$/.test(preuve)) return refus("invalide", "Demande refusée", 400);
-    const e = await empreinte(preuve); try { return json(this.clients.ouvrir(id, e, moi)); } catch (x) { if (!x.etat) throw x; return json({ code: x.code, ...x.plus }, x.etat); }
+  /** Le client tape son code, ou répond à un texte qu'il a relu. Sa réponse ne s'ouvre pas ici : elle attend, et nos appareils le savent aussitôt. */
+  async client(q, id, quoi) {
+    let o; try { o = JSON.parse(await q.text()); } catch { /* illisible : refusé juste après */ }
+    const { preuve, moi, vu, c } = o || {}; if (typeof preuve !== "string" || !/^[\w-]{43}$/.test(preuve)) return refus("invalide", "Demande refusée", 400);
+    const e = await empreinte(preuve); try { if (quoi !== "repondre") return json(this.clients.ouvrir(id, e, moi === true)); const r = this.clients.repondre(id, e, vu, c); for (const role of ["pc", "tel"]) this.crier(role, { reponses: true }); return json(r); } catch (x) { if (!x.etat) throw x; return json({ code: x.code, ...x.plus }, x.etat); }
   }
 
   /* ---------- Le téléphone ---------- */
@@ -184,7 +186,7 @@ export class Espace extends DurableObject {
     }
     if (reste[1] === "outil" && q.method === "POST") { const o = await q.json(); return permis(o.serveur, o.outil, o.entree) ? this.chiffres(o, true) : refus("sur_pc", "Ça se fait sur ton PC", 424); }
     if (reste[1] === "clients" && q.method === "GET") return json({ clients: this.clients.liste() });
-    if (reste[1] === "client" && q.method === "POST") return this.espace(await q.json());
+    if (["client", "lues"].includes(reste[1]) && q.method === "POST") return this.espace(await q.json(), reste[1] === "lues");
     if (reste[1] === "fil") return this.brancher(q, "tel");
     return refus("inconnu", "Rien ici", 404);
   }
